@@ -21,6 +21,37 @@
 
 </div>
 
+## For recruiters
+
+**PerpGuard**: liquidation analytics and a Telegram bot that prevents liquidations for traders on the Perpl perpetuals exchange (Monad). Built for the Monad Metropolis hackathon and running on mainnet with real funds.
+
+**Problem it solves:** On Perpl, each position has its own margin, so traders get liquidated even when their account holds enough spare funds to save the position. About two in three liquidations since launch could have been prevented.
+
+**My role:** I designed and built it on my own: the indexer, the back end, the bot and the web app.
+
+**Tech stack**
+- **Front end:** Next.js, React, TypeScript, Tailwind CSS, Recharts, Dynamic (wallet connection), EIP-712 signing
+- **On-chain data:** Envio HyperIndex and HyperSync, viem, PostgreSQL
+- **Back end:** Node.js, Fastify, grammY (Telegram), Zod
+- **Quality:** 1,680 automated tests, GitHub Actions CI
+
+**Architecture**
+
+```text
+Monad mainnet ──▶ Envio HyperSync ──▶ Indexer ──▶ PostgreSQL ──▶ Fastify back end ──▶ Next.js site + Telegram bot
+                                                                       │
+                                                           Perpl API (reads, add margin, close)
+```
+
+**Highlights**
+- Indexed the exchange's full history: **85M+ events, 7.5M positions**, every liquidation since launch.
+- Checks the index against the exchange's live API every 5 minutes and against raw logs from a second RPC provider.
+- Nothing moves without the trader's confirmation. Each top-up is judged by the margin before and after, never by the receipt.
+
+**Links:** [Live app](https://perpguard.app) · [Try it on testnet](https://testnet.perpguard.app/bot/guide) · [@PerpGuardBot](https://t.me/PerpGuardBot)
+
+---
+
 ## Overview
 
 Perpl uses isolated margin: each position carries its own collateral, and the account's free balance is never used to save it. So traders get liquidated while holding spare AUSD that would have kept the position open, because nobody was watching.
