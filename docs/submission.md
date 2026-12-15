@@ -19,7 +19,7 @@ Perpl is a perpetuals exchange on Monad where each position has its own collater
 
 | | |
 | --- | --- |
-| Technical demo | https://youtu.be/9BkDO-LJDYc |
+| Technical demo | https://youtu.be/X9tJaqs48_Q |
 | Pitch | https://youtu.be/tb30wU6i5Vc |
 | Perpl Analytics | https://youtu.be/aL0GMj1EZJU |
 | Perpl API | https://youtu.be/twGDTjJM8W4 |
