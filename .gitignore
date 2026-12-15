@@ -9,3 +9,11 @@ generated/
 *.tsbuildinfo
 scripts/.tmp-*
 *.zip
+# pnpm export:data writes here first and swaps in when done
+apps/web/public/data.tmp/
+apps/web/public/data.old/
+# pnpm export:data output (62 MB): built into the static site and deployed with
+# the Vercel CLI, never committed
+apps/web/public/data/
+# vercel link / pull / build (.vercel/output holds a copy of the data)
+.vercel/

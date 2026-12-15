@@ -33,7 +33,7 @@
  * keeps that two-sided sum under its own meaning (total position value, both
  * sides); shares are taken of `openInterestAusd`, half of it, which matched
  * the contract's own long open interest and the venue's figure on 5 Oct 2026
- * (docs/notes/risk-verification-2026-10-05.md).
+ * (docs/research/risk-verification-2026-10-05.md).
  */
 import { scaledToNumber } from '../units.ts';
 import { positionMetrics } from '../risk/metrics.ts';
@@ -343,7 +343,7 @@ export function buildRiskSnapshot(inputs: ExposureInputs): RiskSnapshot {
         // the index does not, so it is zero here. Measured on chain across the
         // 255 positions a 10% move liquidated: |premiumPnl| summed to 494 AUSD
         // and moved the 10% shortfall from 5,872.91 to 5,895.40. Its sign
-        // convention is unconfirmed. See docs/notes/risk-verification-2026-10-05.md.
+        // convention is unconfirmed. See docs/research/risk-verification-2026-10-05.md.
         fundingAccrued: 0,
       },
       config,

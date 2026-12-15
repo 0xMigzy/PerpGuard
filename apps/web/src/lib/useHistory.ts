@@ -1,13 +1,11 @@
 'use client';
 
 import { api } from './api.ts';
-import { usePoll } from './usePoll.ts';
+import { useData } from './useData.ts';
 
-const HISTORY_POLL_MS = 5 * 60_000;
-
-/** The full history curve, polled slowly: it changes once a day at most. */
+/** The full history curve. */
 export function useHistory() {
-  return usePoll(() => api.history(), HISTORY_POLL_MS, 'history');
+  return useData(() => api.history(), 'history');
 }
 
 /** Where the index's history begins, once known. */

@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, useState } from 'react';
 import { api } from '@/lib/api.ts';
-import { formatAge, formatAusdExact, formatCount, formatFundingPct, formatMoney, formatPct, formatPriceAsServed } from '@/lib/format.ts';
+import { formatAusdExact, formatCount, formatFundingPct, formatMoney, formatPct, formatPriceAsServed, formatWhen } from '@/lib/format.ts';
 import {
   CROWDED_SHARE,
   buildMarketTable,
@@ -25,20 +25,15 @@ import { periodLabel } from '@/lib/history.ts';
 import { useHistoryStart } from '@/lib/useHistory.ts';
 import { COLORS } from '@/lib/theme.ts';
 import { TIMEFRAME_LABEL, type Timeframe } from '@/lib/timeframe.ts';
-import { usePoll } from '@/lib/usePoll.ts';
+import { useData, useDataEnd } from '@/lib/useData.ts';
 import { ErrorNote } from '@/components/ErrorNote.tsx';
 import { PageHeader } from '@/components/PageHeader.tsx';
 import { Skeleton } from '@/components/Skeleton.tsx';
-import { StaleMarker } from '@/components/StaleMarker.tsx';
 import { TimeframePills, useTimeframe } from '@/components/TimeframePills.tsx';
 import { MarketName } from '@/components/TokenIcon.tsx';
 import { FundingHeatmap, HeatLegend } from '@/components/charts/FundingHeatmap.tsx';
-import { FundingScanner } from './FundingScanner.tsx';
 import { Explain, ShortLine } from '@/components/Explain.tsx';
 import { StatusPills, useStatusFilter } from './StatusPills.tsx';
-
-const POLL_MS = 30_000;
-const DAY_MS = 86_400_000;
 
 const TIER_COLOR: Record<RiskScore['tier'], string> = { safe: COLORS.safe, watch: COLORS.watch, danger: COLORS.danger };
 const TAG_CLASS: Record<RiskTag['tone'], string> = { ok: 'bg-safe/12 text-safe', watch: 'bg-watch/12 text-watch', danger: 'bg-danger/12 text-danger' };
@@ -63,11 +58,12 @@ export function MarketsView() {
   const period = periodLabel(t, useHistoryStart());
   const mw = markWindow(t);
 
-  const markets = usePoll(() => api.markets(t), POLL_MS, `markets:${t}`);
-  const oi = usePoll(api.openInterest, POLL_MS, 'oi');
-  const series = usePoll(() => api.seriesByMarket(mw.fetch), POLL_MS, `series-markets:${mw.fetch}`);
-  const listings = usePoll(api.listings, POLL_MS, 'market-listings');
-  const funding = usePoll(() => api.fundingSeries(t), POLL_MS, `funding-series:${t}`);
+  const markets = useData(() => api.markets(t), `markets:${t}`);
+  const oi = useData(api.openInterest, 'oi');
+  const series = useData(() => api.seriesByMarket(mw.fetch), `series-markets:${mw.fetch}`);
+  const listings = useData(api.listings, 'market-listings');
+  const funding = useData(() => api.fundingSeries(t), `funding-series:${t}`);
+  const endMs = useDataEnd();
 
   const [sortKey, setSortKey] = useState<SortKey>('volumeAusd');
   const [direction, setDirection] = useState<SortDirection>('desc');
@@ -88,15 +84,15 @@ export function MarketsView() {
   );
   const heat = useMemo(
     () =>
-      live === undefined || funding.data === undefined
+      live === undefined || funding.data === undefined || endMs === undefined
         ? undefined
         : fundingHeatmap(
             live.map((r) => ({ marketId: r.marketId, symbol: r.symbol, currentRatePct: r.fundingPct })),
             funding.data.data,
             t,
-            Date.now(),
+            endMs,
           ),
-    [live, funding.data, t],
+    [live, funding.data, t, endMs],
   );
 
   const sortBy = (key: SortKey) => {
@@ -109,24 +105,23 @@ export function MarketsView() {
 
   const columns: readonly Column[] = [
     { key: 'symbol', label: 'Market', align: 'left' },
-    { key: 'status', label: 'Status', sub: 'on Perpl', title: 'LIVE: open on Perpl. UPCOMING: listed on chain, not open yet, never traded; its figures do not exist yet and show as —.' },
-    { key: 'markPrice', label: 'Price', sub: 'mark now', title: 'The venue’s mark now; the indexed one when the venue has no reading. For an upcoming market, the contract’s last mark.' },
+    { key: 'status', label: 'Status', sub: 'on Perpl', title: 'OPEN: open on Perpl when the data ends. NEVER OPENED: listed on chain, never opened, never traded; its figures do not exist and show as —.' },
+    { key: 'markPrice', label: 'Price', sub: 'last mark', title: 'The contract’s last mark at the last indexed block. For a market that never opened, the contract’s last mark too.' },
     { key: 'volumeAusd', label: 'Volume', sub: period, title: 'Traded notional in the window, counted once per match.' },
-    { key: 'openInterestNotional', label: 'Open interest', sub: 'level now', title: 'The level, from the venue: size × mark. Not an indexed figure.' },
+    { key: 'openInterestNotional', label: 'Open interest', sub: 'level at the end', title: 'The level at the last indexed block: the index’s open lots × the contract’s last mark.' },
     { key: 'fundingPct', label: 'Funding', sub: 'last rate, 6 dp', title: 'The last funding rate applied, per settlement (every ~43 min), in percent. It moves in steps of 0.001%; six places keep a daily mean exact. Positive means longs pay shorts.' },
     { key: 'longShareOfMargin', label: 'Exposure', sub: 'which side has more money at stake', title: 'The isolated margin open longs and shorts have posted, as a share each. Not notional: on an order book every long lot has a matching short, so notional is always 50/50.' },
     { key: 'risk', label: 'Risk', sub: 'composite', title: CROWDED_RULE },
   ];
 
-  const oiAge = oi.data?.data.asOfMs === undefined ? undefined : formatAge(Date.now() - oi.data.data.asOfMs);
+  const oiAt = oi.data?.data.asOfMs === undefined ? undefined : `${formatWhen(oi.data.data.asOfMs)} UTC`;
   const feesLabel = live?.[0]?.feesLabel;
 
   return (
     // Opts this page into the terminal design system (globals.css).
     <div data-ui="terminal">
-      <PageHeader title="Markets" subtitle="Live Perpl market data, including prices, OI & funding." right={<TimeframePills />} />
+      <PageHeader title="Markets" subtitle="Every Perpl market: prices, open interest and funding, to the end of the data." right={<TimeframePills />} />
 
-      <StaleMarker envelopes={[markets.data, series.data, funding.data, listings.data]} />
       <ErrorNote error={markets.error} what="Market breakdown" />
       <ErrorNote error={oi.error} what="Open interest" />
       <ErrorNote error={series.error} what="Mark history" />
@@ -188,7 +183,7 @@ export function MarketsView() {
                         )}
                         {open &&
                           (row.status === 'live' ? (
-                            <RiskBreakdownRow row={row} columns={columns.length} oiAge={oiAge} period={period} />
+                            <RiskBreakdownRow row={row} columns={columns.length} oiAt={oiAt} period={period} />
                           ) : (
                             <ListingDetailRow row={row} columns={columns.length} />
                           ))}
@@ -199,9 +194,9 @@ export function MarketsView() {
                 <tr>
                   <td colSpan={columns.length} className="px-[10px] py-8 text-center text-muted">
                     <div className="text-[14px] font-semibold text-text">
-                      {status === 'upcoming' ? 'No market is listed on chain ahead of Perpl right now.' : `No listed market has indexed activity in ${period}.`}
+                      {status === 'upcoming' ? 'Every market listed on chain was opened.' : `No listed market has indexed activity in ${period}.`}
                     </div>
-                    <div className="mt-1 text-[12.5px]">{status === 'upcoming' ? 'A market appears here when it is listed on chain, and moves to Live when Perpl opens it.' : 'Widen the window.'}</div>
+                    <div className="mt-1 text-[12.5px]">{status === 'upcoming' ? 'A market listed on chain that Perpl never opened would appear here.' : 'Widen the window.'}</div>
                   </td>
                 </tr>
               )}
@@ -211,9 +206,9 @@ export function MarketsView() {
         <div className="border-t border-border px-[14px] py-3">
           <Explain>
           <b className="font-semibold text-muted">Risk.</b> {CROWDED_RULE}{' '}
-          <b className="font-semibold text-muted">Figures.</b> Symbols resolve from the venue context by market id; an upcoming market carries the contract&rsquo;s own
-          symbol and none of the venue&rsquo;s figures (—). Volume is indexed over the {period} window; price and open interest are the venue&rsquo;s level
-          {oiAge === undefined ? '' : ` as of ${oiAge} ago`}. Exposure is isolated margin per side, not notional, which is 50/50 on every market by construction.
+          <b className="font-semibold text-muted">Figures.</b> Symbols resolve from Perpl&rsquo;s last market list by market id; a market that never opened carries the contract&rsquo;s own
+          symbol and no traded figures (—). Volume is indexed over the {period} window; price and open interest are levels at the last indexed block (open lots × the
+          contract&rsquo;s last mark){oiAt === undefined ? '' : `, ${oiAt}`}. Exposure is isolated margin per side, not notional, which is 50/50 on every market by construction.
           {feesLabel !== undefined && ` Fees in a row's detail are maker + taker over ${feesLabel}.`}
           </Explain>
         </div>
@@ -221,7 +216,6 @@ export function MarketsView() {
 
       <ErrorNote error={funding.error} what="Funding history" />
       <FundingSection heat={heat} timeframe={t} period={period} liveCount={live?.length} upcomingCount={upcoming.length} view={heatView} onView={setHeatView} />
-      <FundingScanner heat={heat} />
     </div>
   );
 }
@@ -237,10 +231,10 @@ function grainCaption(heat: HeatModel, timeframe: Timeframe, period: string): st
       return `One column per settlement: the rate as applied. ${formatCount(heat.columns.length)} settlements in ${period}.`;
     case 'utc-day': {
       const fellBack = heatmapGrain(timeframe) === 'settlement';
-      return `${fellBack ? `${TIMEFRAME_LABEL[timeframe]} has too many settlements to draw one column each, so it is shown by UTC day. ` : ''}One column per UTC day: the MEAN rate per settlement that day${counted}, not a daily rate. A partial day (cut by the window, or today so far) averages fewer; hover any cell for its count.${listing}${changed}`;
+      return `${fellBack ? `${TIMEFRAME_LABEL[timeframe]} has too many settlements to draw one column each, so it is shown by UTC day. ` : ''}One column per UTC day: the MEAN rate per settlement that day${counted}, not a daily rate. A partial day (cut by the window, or the day the data ends on) averages fewer; hover any cell for its count.${listing}${changed}`;
     }
     case 'utc-week':
-      return `One column per UTC week, Monday to Sunday: the MEAN rate per settlement that week${counted}, not a weekly rate. The current week is so far; hover any cell for its count.${listing}${changed}`;
+      return `One column per UTC week, Monday to Sunday: the MEAN rate per settlement that week${counted}, not a weekly rate. The week the data ends in is partial; hover any cell for its count.${listing}${changed}`;
   }
 }
 
@@ -269,7 +263,7 @@ function FundingSection({
     <section className="card mt-4 px-[18px] py-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-[10px]">
         <h2 className="m-0 text-[15px] font-bold tracking-[-0.01em]">
-          Funding <span className="ml-1 text-[12.5px] font-medium text-muted">{period} · live markets only</span>
+          Funding <span className="ml-1 text-[12.5px] font-medium text-muted">{period} · open markets only</span>
         </h2>
         <div className="tf-group inline-flex gap-[2px] rounded-[9px] border border-border2 bg-card p-[2px]" role="group" aria-label="Funding view">
           {(['chart', 'table'] as const).map((v) => (
@@ -290,17 +284,17 @@ function FundingSection({
         className="mb-3"
         line={
           <>
-            Every live market{liveCount === undefined ? '' : ` (${formatCount(liveCount)})`}
+            Every open market{liveCount === undefined ? '' : ` (${formatCount(liveCount)})`}
             {minutes !== undefined && perDay !== undefined && <>; settles every ~{minutes} min, about {perDay} times a day</>}
           </>
         }
       >
-        {upcomingCount > 0 && ` The ${formatCount(upcomingCount)} upcoming market${upcomingCount === 1 ? ' is' : 's are'} in the table but never here: not open yet, so nobody can hold a position to pay or receive funding.`}{' '}
+        {upcomingCount > 0 && ` The ${formatCount(upcomingCount)} market${upcomingCount === 1 ? ' that never opened is' : 's that never opened are'} in the table but never here: nobody could hold a position to pay or receive funding.`}{' '}
         {cadence !== undefined && minutes !== undefined && perDay !== undefined && (
           <>
             Funding settles <b className="font-semibold text-text">every ~{minutes} min, about {perDay} times a day</b>, not hourly: measured as the mean gap between
             settlements over each market&rsquo;s last 24 hours ({formatCount(Math.round(cadence.measuredIntervalSec!))} s
-            {cadence.venueIntervalSec === undefined ? '' : `; the venue states ${formatCount(cadence.venueIntervalSec)} s`}). A 24-hour window holds {Math.floor(86_400 / cadence.measuredIntervalSec!)} or{' '}
+            {cadence.venueIntervalSec === undefined ? '' : `; Perpl’s market list states ${formatCount(cadence.venueIntervalSec)} s`}). A 24-hour window holds {Math.floor(86_400 / cadence.measuredIntervalSec!)} or{' '}
             {Math.ceil(86_400 / cadence.measuredIntervalSec!)} of them.
           </>
         )}
@@ -309,7 +303,7 @@ function FundingSection({
       {heat === undefined ? (
         <Skeleton className="h-[260px] w-full" />
       ) : heat.columns.length === 0 ? (
-        <div className="py-6 text-center text-[12.5px] text-muted">No funding settlement was indexed in {period}. Every live market&rsquo;s row would be empty.</div>
+        <div className="py-6 text-center text-[12.5px] text-muted">No funding settlement was indexed in {period}. Every open market&rsquo;s row would be empty.</div>
       ) : (
         <>
           <ShortLine className="mb-3" line={heat.grain === 'settlement' ? 'One column per settlement' : heat.grain === 'utc-day' ? 'One column per UTC day: the mean rate per settlement' : 'One column per UTC week: the mean rate per settlement'}>
@@ -320,7 +314,7 @@ function FundingSection({
             {view === 'chart' && <HeatLegend />}
             <Explain label="How the APR is calculated">
               <b className="font-semibold text-muted">APR</b> on the right is annualised from the CURRENT rate (the table&rsquo;s Funding column) × settlements a year: simple, not
-              compounded, and it assumes the rate holds. A snapshot of right now, not a forecast; rates flip sign settlement to settlement. Hover a cell for the market, the
+              compounded, and it assumes the rate holds. A snapshot of the last rate in the data, not a forecast; rates flip sign settlement to settlement. Hover a cell for the market, the
               period and the rate to six decimal places, or switch to Table for every figure as text. Positive: longs pay shorts (Perpl docs). An AUSD total across traders
               needs each side&rsquo;s open interest at every settlement, which the index does not keep, so it is not estimated.
             </Explain>
@@ -354,7 +348,7 @@ function MarketTableRow({ row, expanded, onToggle }: { readonly row: MarketRow; 
         {formatMoney(row.volumeAusd)}
         <span className="block text-[11px] text-muted2">{formatCount(row.tradeCount)} trades</span>
       </td>
-      <td className={cell} title={row.openInterestNotional === undefined ? 'the venue has no reading for this market' : `${formatAusdExact(row.openInterestNotional)} · ${formatPriceAsServed(row.openInterestSize ?? 0)} ${row.symbol}`}>
+      <td className={cell} title={row.openInterestNotional === undefined ? 'no open-interest reading for this market' : `${formatAusdExact(row.openInterestNotional)} · ${formatPriceAsServed(row.openInterestSize ?? 0)} ${row.symbol}`}>
         {row.openInterestNotional === undefined ? <span className="text-muted">no reading</span> : formatMoney(row.openInterestNotional)}
       </td>
       <td className={`${cell} ${fundingClass}`}>{row.fundingPct === undefined ? <span className="text-muted2">no event</span> : formatFundingPct(row.fundingPct)}</td>
@@ -391,13 +385,13 @@ function MarketTableRow({ row, expanded, onToggle }: { readonly row: MarketRow; 
 }
 
 /** The score, taken apart: each input, its normalised value, its weight and the points it adds. */
-function RiskBreakdownRow({ row, columns, oiAge, period }: { readonly row: MarketRow; readonly columns: number; readonly oiAge: string | undefined; readonly period: string }) {
+function RiskBreakdownRow({ row, columns, oiAt, period }: { readonly row: MarketRow; readonly columns: number; readonly oiAt: string | undefined; readonly period: string }) {
   return (
     <tr className="border-b border-border bg-card2/60 last:border-b-0">
       <td colSpan={columns} className="px-[10px] py-3">
         <div className="mb-2 text-[12px] text-muted">
           <b className="text-text">{row.symbol} risk {row.risk.score}</b> = Σ value × weight × 100. Each value is the input against its ceiling, capped at 1.
-          {oiAge !== undefined && ` Mark and open interest as of ${oiAge} ago.`}
+          {oiAt !== undefined && ` Mark and open interest at the last indexed block, ${oiAt}.`}
           {` Liquidations in ${period}: ${formatCount(row.liquidationCount)}${row.liquidationCount > 0 ? `, ${formatCount(row.rescuableLiquidationCount)} rescuable` : ''}.`}
           {` Fees ${formatMoney(row.feesAusd)} maker + taker over ${row.feesLabel}.`}
         </div>
@@ -422,23 +416,23 @@ function RiskBreakdownRow({ row, columns, oiAge, period }: { readonly row: Marke
   );
 }
 
-/** LIVE in a quiet green, UPCOMING muted: the status is a fact, not an alarm. */
+/** OPEN in a quiet green, NEVER OPENED muted: the status is a fact, not an alarm. */
 function StatusBadge({ status }: { readonly status: TableRow['status'] }) {
   return status === 'live' ? (
-    <span className="rounded-[4px] bg-safe/10 px-[6px] py-[2.5px] text-[10px] font-semibold tracking-[0.05em] text-safe/90">LIVE</span>
+    <span className="rounded-[4px] bg-safe/10 px-[6px] py-[2.5px] text-[10px] font-semibold tracking-[0.05em] text-safe/90">OPEN</span>
   ) : (
-    <span className="rounded-[4px] bg-border2 px-[6px] py-[2.5px] text-[10px] font-semibold tracking-[0.05em] text-muted">UPCOMING</span>
+    <span className="rounded-[4px] bg-border2 px-[6px] py-[2.5px] text-[10px] font-semibold tracking-[0.05em] text-muted">NEVER OPENED</span>
   );
 }
 
 /**
- * A market listed on chain that Perpl has not opened: its contract symbol, the
- * contract's last mark (labelled as such), and "—" for every figure the venue has
- * not produced. "—" is not zero: nothing has traded, so there is nothing to count.
+ * A market listed on chain that Perpl never opened: its contract symbol, the
+ * contract's last mark (labelled as such), and "—" for every figure trading would
+ * have produced. "—" is not zero: nothing traded, so there is nothing to count.
  */
 function UpcomingTableRow({ row, expanded, onToggle }: { readonly row: UpcomingRow; readonly expanded: boolean; readonly onToggle: () => void }) {
   const cell = 'num px-[10px] py-[10px] text-right whitespace-nowrap';
-  const none = <span className="text-muted2" title="not open yet: no figure exists">—</span>;
+  const none = <span className="text-muted2" title="never opened: no figure exists">—</span>;
   const pinned = expanded ? 'bg-card2' : 'bg-card group-hover:bg-card2';
   const markAt = row.listing.markAtMs;
   return (
@@ -450,7 +444,7 @@ function UpcomingTableRow({ row, expanded, onToggle }: { readonly row: UpcomingR
       <td className={cell}>
         <StatusBadge status="upcoming" />
       </td>
-      <td className={`${cell} text-muted`} title={markAt === undefined ? 'no mark update indexed' : `the contract's last mark, set ${formatAge(Date.now() - markAt)} ago; not a venue price`}>
+      <td className={`${cell} text-muted`} title={markAt === undefined ? 'no mark update indexed' : `the contract's last mark, set ${formatWhen(markAt)} UTC; never traded`}>
         {row.markPrice === undefined ? '—' : formatPriceAsServed(row.markPrice)}
         <span className="block text-[11px] text-muted2">contract mark</span>
       </td>
@@ -463,7 +457,7 @@ function UpcomingTableRow({ row, expanded, onToggle }: { readonly row: UpcomingR
   );
 }
 
-/** What the contract already holds for a market that has not opened. Parameters may change before it does. */
+/** What the contract holds for a market that never opened. */
 function ListingDetailRow({ row, columns }: { readonly row: UpcomingRow; readonly columns: number }) {
   const l = row.listing;
   const listed = new Date(l.listedAtMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -472,14 +466,14 @@ function ListingDetailRow({ row, columns }: { readonly row: UpcomingRow; readonl
     ['Max leverage', l.maxLeverage === undefined ? '—' : `${l.maxLeverage}x`],
     ['Maint. margin', l.maintenanceMarginRatio === undefined ? '—' : formatPct(l.maintenanceMarginRatio, l.maintenanceMarginRatio * 100 < 10 ? 1 : 0)],
     ['Max OI', `${formatCount(l.maxOpenInterestSize)} ${row.symbol}`],
-    ['Listed on chain', `${listed} · ${formatCount(Math.floor((Date.now() - l.listedAtMs) / DAY_MS))} days ago`],
+    ['Listed on chain', listed],
   ];
   return (
     <tr className="border-b border-border bg-card2/60 last:border-b-0">
       <td colSpan={columns} className="px-[10px] py-3">
         <div className="mb-2 text-[12px] text-muted">
-          <b className="text-text">{row.symbol}</b> (market #{row.marketId}) is listed on chain and has never traded. These are the contract&rsquo;s own parameters and may change
-          before it opens; Perpl has not published a date.
+          <b className="text-text">{row.symbol}</b> (market #{row.marketId}) was listed on chain and never traded. These are the contract&rsquo;s own parameters at the end of the
+          data; Perpl never opened it.
         </div>
         <div className="grid gap-x-6 gap-y-2 text-[12px] sm:grid-cols-3 lg:grid-cols-5">
           {facts.map(([k, v]) => (

@@ -2,7 +2,7 @@
  * Pure derivations for the Markets page. No I/O, no React, unit tested.
  *
  * THE JOIN IS ON THE MARKET ID (CLAUDE.md). Three payloads describe a market —
- * the indexed breakdown over the window, the venue's open-interest LEVEL, and
+ * the indexed breakdown over the window, the open-interest LEVEL at the last indexed block, and
  * the per-market day series — and the only key they agree on is the id. The
  * ticker comes with the breakdown, already resolved from the venue context, and
  * a market the venue does not list (mainnet 80) has none, so it is EXCLUDED
@@ -242,7 +242,7 @@ export interface MarketRow {
   readonly status: 'live';
   readonly marketId: number;
   readonly symbol: string;
-  /** The venue's mark now when the level is known, else the indexed one. */
+  /** The mark the open-interest level used when it is known, else the indexed one. */
   readonly markPrice: number | undefined;
   /** Fraction vs the open of the first shown bucket. Undefined without both ends. */
   readonly change: number | undefined;
@@ -255,7 +255,7 @@ export interface MarketRow {
   readonly feesLabel: string;
   /** Maker only, exact for the rolling window. */
   readonly makerFeesAusd: number;
-  /** The LEVEL from the venue, undefined when it has no reading. */
+  /** The LEVEL at the last indexed block, undefined when there is no reading. */
   readonly openInterestNotional: number | undefined;
   readonly openInterestSize: number | undefined;
   readonly openInterestAtMs: number | undefined;

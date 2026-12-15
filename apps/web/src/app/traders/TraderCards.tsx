@@ -2,14 +2,14 @@
 
 import type { TraderSummary } from '@perpguard/shared';
 import type { OpenInterestPayload } from '@/lib/api.ts';
-import { formatAge, formatAusdExact, formatCount, formatMoney, formatPct } from '@/lib/format.ts';
+import { formatWhen, formatAusdExact, formatCount, formatMoney, formatPct } from '@/lib/format.ts';
 import { shareOf } from '@/lib/traders.ts';
 import { StatTile, StatTileSkeleton } from '@/components/StatTile.tsx';
 
 /**
  * The four cards. Every period figure comes from the summary, which is the
- * same day buckets as the table below; open interest is the venue's level
- * now, the same reading Overview and Markets show. A card whose window holds
+ * same day buckets as the table below; open interest is the level at the last
+ * indexed block, the same reading Overview and Markets show. A card whose window holds
  * too few traders says that instead of printing a confident number.
  */
 export function TraderCards({
@@ -67,13 +67,13 @@ export function TraderCards({
         secondary={summary.liquidations === 0 ? 'none in this window' : `${formatCount(summary.rescuableLiquidations)} rescuable`}
       />
       <StatTile
-        label="Open interest · now"
+        label="Open interest · at the end"
         value={openInterest === undefined ? '…' : formatMoney(openInterest.totalNotional)}
         exact={
           openInterest === undefined
             ? undefined
-            : `${formatAusdExact(openInterest.totalNotional)} across ${formatCount(openInterest.markets.length)} markets, size × mark from the venue${
-                openInterest.asOfMs === undefined ? '' : `, as of ${formatAge(Date.now() - openInterest.asOfMs)} ago`
+            : `${formatAusdExact(openInterest.totalNotional)} across ${formatCount(openInterest.markets.length)} markets, open lots × each contract's last mark${
+                openInterest.asOfMs === undefined ? '' : `, ${formatWhen(openInterest.asOfMs)} UTC`
               }`
         }
         secondary="Current Perpl OI"

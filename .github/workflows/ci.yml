@@ -3,7 +3,7 @@
 # THIS WORKFLOW NEEDS NO SECRETS, and that is a property to preserve. Every test
 # in this repo drives fake sockets, injected fetch and the committed fixtures in
 # `fixtures/`; nothing here talks to Perpl, to Monad or to a wallet. If a test
-# ever starts needing an API key, a bot token or a private key, it is testing the
+# ever starts needing an API key or a private key, it is testing the
 # wrong thing — fix the test rather than adding a secret to this file.
 name: CI
 
@@ -53,11 +53,10 @@ jobs:
 
       - run: pnpm test
 
-      # A CLEAN production build of the web app: nothing reused. A fresh runner
-      # has no .next and no tsconfig.tsbuildinfo, and build-web.sh deletes both
-      # anyway, so this is the build a deploy runs. `typecheck` alone does not
-      # catch what failed twice: Next's own checks (a layout's allowed exports)
-      # and a React / react-dom version mismatch only surface in `next build`.
+      # A CLEAN static export of the web app (apps/web/out): nothing reused.
+      # build-web.sh deletes .next, out and tsconfig.tsbuildinfo first, so this
+      # is the build a deploy runs. `typecheck` alone does not catch Next's own
+      # checks or a React / react-dom version mismatch.
       - name: Web build (clean)
         run: pnpm --filter @perpguard/web build
 

@@ -22,10 +22,10 @@ test('WHOLE-UTC-DAY FIGURES: the picked window on the label, the whole days on i
   // 9 Oct 2026 (owner): the VISIBLE label is the picked window, the same words as its neighbours; the whole-day span is the hover.
   for (const t of ['24h', '7d', '30d', 'all'] as const) assert.equal(wholeDaysLabel(t, FEB11), periodLabel(t, FEB11), `${t}: the same visible words as a rolling neighbour`);
   assert.equal(wholeDaysLabel('30d', undefined), '30 days');
-  assert.equal(wholeDaysTitle('24h', undefined), 'Yesterday and today so far, in whole UTC days');
-  assert.equal(wholeDaysTitle('30d', undefined), 'The last 30 whole UTC days and today so far');
-  assert.match(wholeDaysTitle('all', FEB11), /^Every whole UTC day since Feb 11, 2026, and today so far$/);
-  assert.equal(inWholeDays('24h', undefined), 'since yesterday 00:00 UTC');
-  assert.equal(inWholeDays('7d', undefined), 'over the last 7 whole UTC days and today');
+  assert.equal(wholeDaysTitle('24h', undefined), 'The day before the data ends and the day it ends on, in whole UTC days');
+  assert.equal(wholeDaysTitle('30d', undefined), 'The last 30 whole UTC days and the day the data ends on');
+  assert.match(wholeDaysTitle('all', FEB11), /^Every whole UTC day since Feb 11, 2026, and the day the data ends on$/);
+  assert.equal(inWholeDays('24h', undefined), 'over the last 2 UTC days of the data');
+  assert.equal(inWholeDays('7d', undefined), 'over the last 7 whole UTC days and the day the data ends on');
   assert.deepEqual(Object.values(WHOLE_DAY_PILLS).map((p) => p.text), ['24H', '7D', '30D'], 'the same buttons as every other page');
 });

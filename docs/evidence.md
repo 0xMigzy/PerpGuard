@@ -1010,7 +1010,7 @@ simulated exchange, not by a live run.
 
 Everything above about `t: 6` IncreasePositionCollateral was measured on
 testnet. This is the first top-up sent on **mainnet** (chain 143), by the owner,
-from @PerpGuardBot, on mainnet account #69, with real funds. It behaved exactly
+from the mainnet Telegram bot, on mainnet account #69, with real funds. It behaved exactly
 as testnet does.
 
 | | |

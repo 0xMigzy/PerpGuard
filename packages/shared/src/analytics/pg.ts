@@ -90,9 +90,8 @@ import type {
 } from './types.ts';
 import type { BackstopHistory } from './exposure.ts';
 import { splitWindow, utcDaysIn, type MsRange } from './windowSplit.ts';
-import type { ActivityFeed, FeedLiquidation, TakerFill } from './feed.ts';
-import type { AccountFill, AccountFillsPage, CollateralTotalsAtBlock, CopySource, CopySourcePosition, CopySourceReader, OpenActivity, LeverageBaseline, WalletInsightFacts } from './types.ts';
-import { FLOW_SORT_KEYS, TABLE_SORT_KEYS, MAX_FILLS_PER_REQUEST, MIN_DEPOSIT_FOR_ROI_AUSD, MIN_ROUND_TRIPS_FOR_RATIOS, MIN_TRADERS_FOR_DISTRIBUTION, TRADER_RANKINGS, TRADER_SORT_KEYS } from './types.ts';
+import type { AccountFill, AccountFillsPage, CollateralTotalsAtBlock, LeverageBaseline, WalletInsightFacts } from './types.ts';
+import { MAX_FILLS_PER_REQUEST, MIN_DEPOSIT_FOR_ROI_AUSD, MIN_ROUND_TRIPS_FOR_RATIOS, MIN_TRADERS_FOR_DISTRIBUTION, TRADER_RANKING_ORDER, TRADER_RANKINGS, TRADER_SORT_KEYS, parseTraderQuery, type TraderRankingOrder } from './types.ts';
 
 export interface SqlClient {
   query(text: string, values?: readonly unknown[]): Promise<{ rows: Array<Record<string, unknown>> }>;
@@ -277,7 +276,7 @@ select count(*)::text                                                  as total,
           filter (where "wasRescuable" = true))::text                    as median_spare,
        -- Realised loss (PnL + funding, sign flipped), once per event: a flow,
        -- so summing it is honest. NOT marginLostCNS, which includes margin the
-       -- event credited straight back to the account (docs/notes/accamount-
+       -- event credited straight back to the account (docs/research/accamount-
        -- finding-2026-10-05.md).
        coalesce(-sum("realizedPnlCNS" + "fundingCNS")
           filter (where "wasRescuable" = true), 0)::text                as rescuable_loss
@@ -477,43 +476,6 @@ select l.id, l.kind, l.market_id as market, m.name, m."priceDecimals", m."lotDec
  limit $2 offset $3
 `;
 
-/**
- * The activity feed (see feed.ts). Oldest first, from a moment, bounded.
- * Both use the timestamp indexes the index already has.
- */
-const FEED_LIQUIDATIONS_SQL = `
-select l.id, l.kind, l.market_id as market, m.name, m."priceDecimals", m."lotDecimals",
-       l.trader_id as account, l.side, l."isFull",
-       l."markPricePNS"::text          as mark,
-       l."execPricePNS"::text          as exec,
-       l."lotLNS"::text                as lots,
-       l."notionalCNS"::text           as notional,
-       l."marginLostCNS"::text         as margin_lost,
-       l."badDebtCNS"::text            as bad_debt,
-       l."freeBalanceBeforeCNS"::text  as free_before,
-       l."marginToSurviveCNS"::text    as to_survive,
-       l."realizedPnlCNS"::text        as realized,
-       l."fundingCNS"::text            as funding,
-       l."wasRescuable", l.timestamp, l."txHash", l."blockNumber"::text as block, l."logIndex",
-       case when p."entryPriceKnown" then p."entryPricePNS"::text end as entry
-  from "Liquidation" l
-  join "Market" m on m.id = l.market_id
-  left join "Position" p on p.id = l.position_id
- where l.timestamp >= $1::timestamptz
- order by l.timestamp asc, l."blockNumber" asc, l."logIndex" asc
- limit $2
-`;
-
-const FEED_TAKER_FILLS_SQL = `
-select t.id, t."txHash", t."blockNumber"::text as block, t.timestamp, t.market_id as market, m.name,
-       m."priceDecimals", m."lotDecimals", t.taker_id as taker,
-       t."lotLNS"::text as lots, t."pricePNS"::text as price, t."notionalCNS"::text as notional
-  from "Trade" t join "Market" m on m.id = t.market_id
- where t.timestamp >= $1::timestamptz and t.taker_id is not null
- order by t.timestamp asc, t."blockNumber" asc, t."logIndex" asc
- limit $2
-`;
-
 const FUNDING_SQL = `
 select f.market_id as id, m.name,
        count(*)::text                                as events,
@@ -684,14 +646,6 @@ select head.block::text as block,
  group by head.block
 `;
 
-/** Busiest accounts by fills since launch, from the day buckets (~0.3 s, not a scan of Trade). */
-const BUSIEST_ACCOUNTS_SQL = `
-select trader_id as id from "TraderDay"
- group by trader_id
- order by sum("tradeCount") desc, trader_id
- limit $1
-`;
-
 const LEVERAGE_BASELINE_SQL = `
 select (percentile_cont(0.5) within group (order by avg_lev))::text as median_hdths,
        count(*)::text                                              as accounts
@@ -756,57 +710,6 @@ select p.market_id as id, m.name, m."priceDecimals", m."lotDecimals",
  * all of them would be one nobody can call safely, and the limit is applied in
  * SQL rather than after the fact.
  */
-// ── copy trading: the replay's source (see CopySource) ──
-const COPY_START_EQUITY_SQL = `
-select (select coalesce(sum(case when kind = 'DEPOSIT' then "amountCNS" else -"amountCNS" end), 0)::text
-          from "CollateralFlow" where trader_id = $1 and "timestamp" < $2) as flows,
-       (select coalesce(sum("netPnlCNS"), 0)::text
-          from "Position" where trader_id = $1 and status <> 'OPEN' and "closedAt" < $2) as pnl,
-       (select coalesce(sum("feesCNS"), 0)::text
-          from "TraderDay" where trader_id = $1 and day + interval '1 day' <= $2) as fees
-`;
-const COPY_FEES_SQL = `
-select day + interval '1 day' as ends, "feesCNS"::text as fees
-  from "TraderDay" where trader_id = $1 and day + interval '1 day' > $2 and day <= $3 and "feesCNS" <> 0
- order by day
-`;
-const COPY_BOOKS_NOW_SQL = `
-select t."freeBalanceCNS"::text as free,
-       (select coalesce(sum("depositCNS"), 0) from "Position" where trader_id = $1 and status = 'OPEN')::text as open_margin,
-       (select coalesce(sum("netPnlCNS"), 0) from "Position" where trader_id = $1 and status = 'OPEN')::text as open_result
-  from "Trader" t where t.id = $1
-`;
-const COPY_FLOWS_SQL = `
-select kind, "amountCNS"::text as amount, "timestamp"
-  from "CollateralFlow" where trader_id = $1 and "timestamp" >= $2 and "timestamp" <= $3
- order by "timestamp", id
-`;
-const COPY_CLOSED_FROM_BEFORE_SQL = `
-select "closedAt", "netPnlCNS"::text as pnl
-  from "Position"
- where trader_id = $1 and "openedAt" < $2 and status <> 'OPEN' and "closedAt" >= $2 and "closedAt" <= $3
- order by "closedAt"
-`;
-/** Opens in the window: a range on (trader_id, "openedAt"), 29 ms for #4848's 28,663. Decides a refusal on its own. */
-const COPY_COUNTS_SQL = `
-select count(*) as opened from "Position" where trader_id = $1 and "openedAt" >= $2 and "openedAt" <= $3
-`;
-/** Positions open when the window began: reads every earlier position (0.69 s on #4848), so only for a replay that runs. */
-const COPY_OPEN_AT_START_SQL = `
-select count(*) as open_at_start from "Position" where trader_id = $1 and "openedAt" < $2
-   and (status = 'OPEN' or "closedAt" >= $2)
-`;
-const COPY_POSITIONS_SQL = `
-select p.id as key, p.market_id as id, m.name, m."priceDecimals", m."lotDecimals",
-       p.side, p.status, p."peakLotLNS"::text, p."lotLNS"::text, p."entryPricePNS"::text,
-       p."entryPriceKnown", p."peakDepositCNS"::text, p."netPnlCNS"::text, p."leverageHdths"::text,
-       p."openedAt", p."closedAt"
-  from "Position" p join "Market" m on m.id = p.market_id
- where p.trader_id = $1 and p."openedAt" >= $2 and p."openedAt" <= $3
- order by p."openedAt", p.id
- limit $4
-`;
-
 const ROUND_TRIPS_SQL = `
 select p.market_id as id, m.name, m."priceDecimals", m."lotDecimals",
        p.side, p.status, p."peakLotLNS"::text, p."entryPricePNS"::text,
@@ -931,20 +834,17 @@ const TRADER_SORT: Record<TraderSortKey, string> = {
 // also traded (8 Oct 2026: gated on trades, the 24H "Most liquidated" board held 18 of 50 liquidations).
 const TRADER_ACTIVITY = { trades: 'w.trades > 0', flows: '(w.deposited > 0 or w.withdrawn > 0)', liquidations: 'w.liquidations > 0' } as const;
 
-/** Each leaderboard's order and filter. See `TraderRanking`. */
-const TRADER_RANKING: Record<
-  TraderRanking,
-  { readonly sort: TraderSortKey; readonly direction: SortDirection; readonly where: string; readonly floor: boolean; readonly activity: keyof typeof TRADER_ACTIVITY; readonly sortable?: readonly TraderSortKey[] }
-> = {
-  pnl: { sort: 'netPnl', direction: 'desc', where: `w.round_trips >= ${MIN_ROUND_TRIPS_FOR_RATIOS}`, floor: true, activity: 'trades', sortable: TABLE_SORT_KEYS },
-  losses: { sort: 'netPnl', direction: 'asc', where: `w.round_trips >= ${MIN_ROUND_TRIPS_FOR_RATIOS}`, floor: true, activity: 'trades', sortable: TABLE_SORT_KEYS },
-  volume: { sort: 'volume', direction: 'desc', where: 'true', floor: false, activity: 'trades', sortable: TABLE_SORT_KEYS },
-  liquidated: { sort: 'liquidations', direction: 'desc', where: 'w.liquidations > 0', floor: false, activity: 'liquidations', sortable: TABLE_SORT_KEYS },
-  spare: { sort: 'spareHeld', direction: 'desc', where: 'l.spare_held is not null', floor: false, activity: 'liquidations' },
-  flows: { sort: 'netFlowAbs', direction: 'desc', where: 'true', floor: false, activity: 'flows', sortable: FLOW_SORT_KEYS },
+/** Each leaderboard's filter, beside its order (`TRADER_RANKING_ORDER`). See `TraderRanking`. */
+const TRADER_RANKING: Record<TraderRanking, TraderRankingOrder & { readonly where: string; readonly activity: keyof typeof TRADER_ACTIVITY }> = {
+  pnl: { ...TRADER_RANKING_ORDER.pnl, where: `w.round_trips >= ${MIN_ROUND_TRIPS_FOR_RATIOS}`, activity: 'trades' },
+  losses: { ...TRADER_RANKING_ORDER.losses, where: `w.round_trips >= ${MIN_ROUND_TRIPS_FOR_RATIOS}`, activity: 'trades' },
+  volume: { ...TRADER_RANKING_ORDER.volume, where: 'true', activity: 'trades' },
+  liquidated: { ...TRADER_RANKING_ORDER.liquidated, where: 'w.liquidations > 0', activity: 'liquidations' },
+  spare: { ...TRADER_RANKING_ORDER.spare, where: 'l.spare_held is not null', activity: 'liquidations' },
+  flows: { ...TRADER_RANKING_ORDER.flows, where: 'true', activity: 'flows' },
   // ALL TIME ONLY: `traders()` reads the lifetime rows for it whatever window is asked. The board
   // also takes Top PnL's round-trip floor: 427 made on 100 over 4 round trips is +426% and noise.
-  roi: { sort: 'roi', direction: 'desc', where: `w.deposited >= ${MIN_DEPOSIT_FOR_ROI_CNS} and w.round_trips >= ${MIN_ROUND_TRIPS_FOR_RATIOS}`, floor: true, activity: 'trades' },
+  roi: { ...TRADER_RANKING_ORDER.roi, where: `w.deposited >= ${MIN_DEPOSIT_FOR_ROI_CNS} and w.round_trips >= ${MIN_ROUND_TRIPS_FOR_RATIOS}`, activity: 'trades' },
 };
 
 const TRADER_SOURCE_LIFETIME = `
@@ -1185,20 +1085,6 @@ function traderWindow(timeframe: Timeframe, now: number): { readonly window: Tra
   };
 }
 
-/**
- * A Traders search: an address prefix (0x and up to 40 hex, lowercased, per
- * the case rule) or an account id (digits, optionally #). Anything else is no
- * search at all rather than a guess.
- */
-export function parseTraderQuery(raw: string | undefined): { readonly kind: 'address'; readonly prefix: string } | { readonly kind: 'account'; readonly accountId: number } | undefined {
-  const q = raw?.trim();
-  if (q === undefined || q === '') return undefined;
-  if (/^0x[0-9a-fA-F]{1,40}$/.test(q)) return { kind: 'address', prefix: q.toLowerCase() };
-  const id = q.replace(/^#/, '');
-  if (/^\d{1,12}$/.test(id)) return { kind: 'account', accountId: Number(id) };
-  return undefined;
-}
-
 const ratioOrUndefined = (value: unknown): number | undefined => {
   if (value === null || value === undefined) return undefined;
   const n = Number(value);
@@ -1211,7 +1097,7 @@ const medianAusd = (raw: unknown, decimals: number): number | undefined => {
   return Number.isFinite(micros) ? micros / 10 ** decimals : undefined;
 };
 
-export class PostgresAnalytics implements Analytics, ActivityFeed, CopySourceReader {
+export class PostgresAnalytics implements Analytics {
   readonly #client: SqlClient;
   readonly #chainId: number;
   readonly #resolve: SymbolResolver;
@@ -1647,91 +1533,10 @@ export class PostgresAnalytics implements Analytics, ActivityFeed, CopySourceRea
     return { fills, limit, offset, hasMore: rows.length > limit };
   }
 
-  async copySource(accountId: number, window: { readonly fromMs: number; readonly toMs: number; readonly cap: number }): Promise<CopySource | undefined> {
-    const id = String(accountId);
-    const exists = await this.#one('select 1 from "Trader" where id = $1', [id]);
-    if (exists === undefined) return undefined;
-    const decimals = await this.#decimals();
-    const from = new Date(window.fromMs).toISOString();
-    const to = new Date(window.toMs).toISOString();
-    const cap = Math.max(1, Math.floor(window.cap));
-    // Counted first: a leader with more opens than the cap is refused whole, so its rows are never read.
-    const counts = await this.#one(COPY_COUNTS_SQL, [id, from, to]);
-    const tooMany = count(counts?.['opened']) > cap;
-    // A REFUSAL READS NOTHING ELSE (8 Oct 2026): the replay is refused whole, so the leader's start
-    // equity, its earlier closes and what was open at the start are never needed. On #4848 (172,599
-    // positions) those three read every earlier position: 1.8 s of a 2.1 s refusal.
-    const none = Promise.resolve([] as Array<Record<string, unknown>>);
-    const [books, start, fees, flows, before, rows, atStart] = await Promise.all([
-      this.#one(COPY_BOOKS_NOW_SQL, [id]),
-      tooMany ? Promise.resolve(undefined) : this.#one(COPY_START_EQUITY_SQL, [id, from]),
-      this.#rows(COPY_FEES_SQL, [id, from, to]),
-      this.#rows(COPY_FLOWS_SQL, [id, from, to]),
-      tooMany ? none : this.#rows(COPY_CLOSED_FROM_BEFORE_SQL, [id, from, to]),
-      tooMany ? none : this.#rows(COPY_POSITIONS_SQL, [id, from, to, cap]),
-      tooMany ? Promise.resolve(undefined) : this.#one(COPY_OPEN_AT_START_SQL, [id, from]),
-    ]);
-    return {
-      accountId,
-      fromMs: window.fromMs,
-      toMs: window.toMs,
-      collateralDecimals: decimals,
-      equityAtStartCNS: bigintOrZero(start?.['flows']) + bigintOrZero(start?.['pnl']) - bigintOrZero(start?.['fees']),
-      feesByDay: fees.map((r) => ({ atMs: Math.min(requireMs(r['ends']), window.toMs), feesCNS: bigintOrZero(r['fees']) })),
-      flows: flows.map((r) => ({ atMs: requireMs(r['timestamp']), deltaCNS: r['kind'] === 'DEPOSIT' ? bigintOrZero(r['amount']) : -bigintOrZero(r['amount']) })),
-      closedFromBefore: before.map((r) => ({ atMs: requireMs(r['closedAt']), netPnlCNS: bigintOrZero(r['pnl']) })),
-      openAtStart: count(atStart?.['open_at_start']),
-      openedInWindow: count(counts?.['opened']),
-      now: { freeCNS: bigintOrZero(books?.['free']), openMarginCNS: bigintOrZero(books?.['open_margin']), openResultCNS: bigintOrZero(books?.['open_result']) },
-      positions: rows.map((r): CopySourcePosition => {
-        const status = String(r['status']);
-        const closedAtMs = toMs(r['closedAt']);
-        return {
-          key: String(r['key']),
-          market: toMarketRef(r['id'], r['name'], this.#resolve),
-          side: sideFromRow(r['side']),
-          status: status === 'OPEN' ? 'open' : status === 'CLOSED' ? 'closed' : 'forced',
-          lotDecimals: count(r['lotDecimals']),
-          priceDecimals: count(r['priceDecimals']),
-          peakLotLNS: bigintOrZero(r['peakLotLNS']),
-          lotLNS: bigintOrZero(r['lotLNS']),
-          entryPricePNS: r['entryPriceKnown'] === true ? bigintOrUndefined(r['entryPricePNS']) : undefined,
-          peakMarginCNS: bigintOrZero(r['peakDepositCNS']),
-          netPnlCNS: bigintOrZero(r['netPnlCNS']),
-          leverageHdths: bigintOrZero(r['leverageHdths']),
-          openedAtMs: requireMs(r['openedAt']),
-          closedAtMs: status === 'OPEN' ? undefined : closedAtMs,
-        };
-      }),
-    };
-  }
-
-  async copyLeader(accountId: number, sinceMs: number, cap: number): Promise<{ readonly positions: readonly CopySourcePosition[]; readonly equityCNS: bigint } | undefined> {
-    const now = this.#now();
-    const source = await this.copySource(accountId, { fromMs: sinceMs, toMs: now + 60_000, cap });
-    if (source === undefined) return undefined;
-    return { positions: source.positions, equityCNS: source.now.freeCNS + source.now.openMarginCNS };
-  }
-
-  async openActivity(accountId: number, nowMs: number): Promise<OpenActivity> {
-    const row = await this.#one(
-      `select (select max("openedAt") from "Position" where trader_id = $1) as last_opened,
-              (select count(*) from "Position" where trader_id = $1 and "openedAt" >= $2) as d1,
-              (select count(*) from "Position" where trader_id = $1 and "openedAt" >= $3) as d7`,
-      [String(accountId), new Date(nowMs - 86_400_000).toISOString(), new Date(nowMs - 7 * 86_400_000).toISOString()],
-    );
-    return { lastOpenedAtMs: toMs(row?.['last_opened']), opened24h: count(row?.['d1']), opened7d: count(row?.['d7']) };
-  }
-
   async knownOwners(accountIds: readonly number[]): Promise<ReadonlyMap<number, string>> {
     if (accountIds.length === 0) return new Map();
     const rows = await this.#rows('select id, lower(owner) as owner from "Trader" where id = any($1::text[]) and owner is not null', [accountIds.map(String)]);
     return new Map(rows.map((r) => [count(r['id']), String(r['owner'])]));
-  }
-
-  async busiestAccounts(limit: number): Promise<readonly number[]> {
-    const rows = await this.#rows(BUSIEST_ACCOUNTS_SQL, [Math.max(1, Math.min(100, Math.floor(limit)))]);
-    return rows.map((row) => count(row['id']));
   }
 
   async leverageBaseline(): Promise<LeverageBaseline> {
@@ -2110,60 +1915,6 @@ export class PostgresAnalytics implements Analytics, ActivityFeed, CopySourceRea
         // Null means unjudgeable, and stays a hole rather than becoming zero.
         marginToSurviveAusd: toSurvive === null || toSurvive === undefined ? undefined : toAusd(toSurvive, decimals),
         verdict: verdictFromRow(row['wasRescuable']),
-      };
-    });
-  }
-
-  async liquidationsSince(sinceMs: number, limit: number): Promise<readonly FeedLiquidation[]> {
-    const decimals = await this.#decimals();
-    const rows = await this.#rows(FEED_LIQUIDATIONS_SQL, [iso(sinceMs), Math.min(Math.max(1, limit), 1_000)]);
-    return rows.map((row): FeedLiquidation => {
-      const priceDecimals = count(row['priceDecimals']);
-      const lotDecimals = count(row['lotDecimals']);
-      const toSurvive = row['to_survive'];
-      return {
-        id: String(row['id']),
-        atMs: requireMs(row['timestamp']),
-        txHash: String(row['txHash']),
-        blockNumber: count(row['block']),
-        logIndex: count(row['logIndex']),
-        market: toMarketRef(row['market'], row['name'], this.#resolve),
-        accountId: count(row['account']),
-        side: sideFromRow(row['side']),
-        kind: forcedExitKindFromRow(row['kind']),
-        isFull: row['isFull'] === true,
-        sizeLots: toLots(row['lots'], lotDecimals),
-        markPrice: toPrice(row['mark'], priceDecimals),
-        execPrice: toPrice(row['exec'], priceDecimals),
-        entryPrice: toPrice(row['entry'], priceDecimals),
-        notionalAusd: toAusd(row['notional'], decimals),
-        marginLostAusd: toAusd(row['margin_lost'], decimals),
-        badDebtAusd: toAusd(row['bad_debt'], decimals),
-        freeBalanceBeforeAusd: toAusd(row['free_before'], decimals),
-        marginToSurviveAusd: toSurvive === null || toSurvive === undefined ? undefined : toAusd(toSurvive, decimals),
-        realizedPnlAusd: toAusd(row['realized'], decimals),
-        fundingAusd: toAusd(row['funding'], decimals),
-        verdict: verdictFromRow(row['wasRescuable']),
-      };
-    });
-  }
-
-  async takerFillsSince(sinceMs: number, limit: number): Promise<readonly TakerFill[]> {
-    const decimals = await this.#decimals();
-    const rows = await this.#rows(FEED_TAKER_FILLS_SQL, [iso(sinceMs), Math.min(Math.max(1, limit), 10_000)]);
-    return rows.map((row): TakerFill => {
-      const priceDecimals = count(row['priceDecimals']);
-      const lotDecimals = count(row['lotDecimals']);
-      return {
-        id: String(row['id']),
-        txHash: String(row['txHash']),
-        blockNumber: count(row['block']),
-        atMs: requireMs(row['timestamp']),
-        market: toMarketRef(row['market'], row['name'], this.#resolve),
-        takerAccountId: count(row['taker']),
-        sizeLots: toLots(row['lots'], lotDecimals),
-        price: toPrice(row['price'], priceDecimals),
-        notionalAusd: toAusd(row['notional'], decimals),
       };
     });
   }

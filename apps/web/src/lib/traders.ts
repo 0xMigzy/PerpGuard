@@ -11,12 +11,12 @@ export type TraderQuery =
   | { readonly kind: 'prefix'; readonly prefix: string }
   | { readonly kind: 'invalid'; readonly reason: string };
 
-/** The fewest hex characters a partial address may have. Mirrors the backend's floor. */
+/** The fewest hex characters a partial address may have. Mirrors the shared floor. */
 export const MIN_PREFIX_HEX = 3;
 
 /**
  * Addresses are accepted IN ANY CASE (CLAUDE.md): a block explorer hands the
- * user a checksummed one and the backend compares case-insensitively. A bare
+ * user a checksummed one and addresses are compared case-insensitively. A bare
  * run of digits is an account id, which is the handle that works when the
  * owner was never recorded. Part of an address — with or without its `0x` —
  * is a prefix search over recorded owners. Anything else is refused with a
@@ -38,23 +38,6 @@ export function parseTraderQuery(raw: string): TraderQuery {
   }
   if (/^0x/i.test(q)) return { kind: 'invalid', reason: 'an address is 0x followed by hex characters only' };
   return { kind: 'invalid', reason: 'enter a 0x address, part of one, or a numeric account id' };
-}
-
-/**
- * Cumulative net PnL over round trips, OLDEST FIRST, for a sparkline.
- *
- * The API serves round trips most recent first, so the list is reversed here.
- * The curve is only over the trips loaded, and it starts at zero, so it reads
- * as "how the last N went", never as the account's lifetime.
- */
-export function cumulativePnl(roundTrips: readonly RoundTrip[]): readonly number[] {
-  const out: number[] = [];
-  let total = 0;
-  for (let i = roundTrips.length - 1; i >= 0; i -= 1) {
-    total += roundTrips[i]!.netPnlAusd;
-    out.push(total);
-  }
-  return out;
 }
 
 /** The buffer as a UI verdict. Negative is PAST liquidation, not a small buffer. */
@@ -110,7 +93,7 @@ export function sumDays(days: readonly TraderDayPoint[]): DayTotals {
 /**
  * A win rate, or undefined under the floor.
  *
- * The floor is the backend's, passed in rather than repeated here, so the
+ * The floor is the shared one, passed in rather than repeated here, so the
  * page cannot compute a ratio the API would have withheld.
  */
 export function winRateOf(wins: number, roundTrips: number, minRoundTrips: number): number | undefined {
@@ -156,8 +139,8 @@ export interface RankingInfo {
 
 /**
  * The five leaderboards, in tab order. The rules themselves live in the
- * backend, which still serves a `spare` ranking; the page no longer offers it,
- * so `?rank=spare` falls back to the default.
+ * shared package, which still knows a `spare` ranking; the page does not offer
+ * it, so `?rank=spare` falls back to the default.
  */
 export const RANKINGS: readonly RankingInfo[] = [
   {
@@ -272,7 +255,7 @@ export function csvField(value: string | number | undefined): string {
 }
 
 /**
- * The rows of one ranking as CSV, in the backend's order. A field the API did
+ * The rows of one ranking as CSV, in the list's order. A field the API did
  * not serve is an EMPTY cell, never a zero: an unrecorded owner has no
  * address, and a win rate withheld below the floor stays withheld.
  */
@@ -304,7 +287,7 @@ export function tradersCsv(rows: readonly TraderRow[], ranking: string, window: 
 
 // ── Flows ───────────────────────────────────────────────────────────────────
 
-/** The orders the Flows view offers. The backend accepts exactly these for `ranking=flows`. */
+/** The orders the Flows view offers. The Flows board sorts by exactly these. */
 export type FlowSort = { readonly key: 'netFlowAbs' | 'netFlow' | 'deposits' | 'withdrawals'; readonly direction: 'asc' | 'desc' };
 
 export const DEFAULT_FLOW_SORT: FlowSort = { key: 'netFlowAbs', direction: 'desc' };
@@ -372,7 +355,7 @@ export function nextFlowSort(current: FlowSort, column: 'netFlow' | 'deposits' |
 }
 
 /**
- * The Flows rows as CSV, in the backend's order. Amounts are the API's AUSD
+ * The Flows rows as CSV, in the list's order. Amounts are the API's AUSD
  * figures; an unrecorded owner is an empty address, never a made-up one.
  */
 export function flowsCsv(rows: readonly TraderRow[]): string {
@@ -383,6 +366,5 @@ export function flowsCsv(rows: readonly TraderRow[]): string {
 
 // ── Account summary ─────────────────────────────────────────────────────────
 
-// The maths lives in the shared package: the bot's /equity reply is the same function. Imported by its
-// own subpath: the package root pulls in server-only modules (node:crypto) that a browser bundle cannot take.
+// The maths lives in the shared package. Imported by its own subpath: the package root pulls in server-only modules (node:crypto) that a browser bundle cannot take.
 export { accountSummary, type AccountSummary } from '@perpguard/shared/analytics/account-summary';

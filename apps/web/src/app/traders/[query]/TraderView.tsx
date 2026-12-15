@@ -1,21 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import type { AssessedPosition, RoundTrip, WalletProfile } from '@perpguard/shared';
 import { ApiError, api } from '@/lib/api.ts';
-import { formatAge, formatAusdExact, formatCount, formatDayLong, formatDuration, formatMoney, formatPct, formatPriceAsServed, formatSignedExact, formatSignedMoney, formatSignedPct, formatWhen, shortAddress } from '@/lib/format.ts';
-import { LIST_CAP, LIST_STEP, mayHaveMore, nextLimit } from '@/lib/liquidations.ts';
+import { formatAusdExact, formatCount, formatDayLong, formatDuration, formatMoney, formatPct, formatPriceAsServed, formatSignedExact, formatSignedMoney, formatSignedPct, formatWhen, shortAddress } from '@/lib/format.ts';
 import { COLORS } from '@/lib/theme.ts';
 import { WHOLE_DAY_PILLS, inWholeDays, wholeDaysLabel } from '@/lib/history.ts';
 import { useHistoryStart } from '@/lib/useHistory.ts';
-import { usePoll } from '@/lib/usePoll.ts';
-import { bufferTier, cumulativeDays, cumulativePnl, parseTraderQuery, sumDays, winRateOf, type TraderQuery } from '@/lib/traders.ts';
+import { useData, useMeta } from '@/lib/useData.ts';
+import { bufferTier, cumulativeDays, parseTraderQuery, sumDays, winRateOf, type TraderQuery } from '@/lib/traders.ts';
 import { ErrorNote } from '@/components/ErrorNote.tsx';
 import { PageHeader } from '@/components/PageHeader.tsx';
 import { Skeleton } from '@/components/Skeleton.tsx';
-import { StaleMarker } from '@/components/StaleMarker.tsx';
 import { StatTile, StatTileSkeleton } from '@/components/StatTile.tsx';
 import { TimeframePills, useTimeframe } from '@/components/TimeframePills.tsx';
 import { TraderDaysChart } from '@/components/charts/TraderDaysChart.tsx';
@@ -26,11 +24,25 @@ import { marketIconSymbol, marketName } from '@/lib/markets.ts';
 import { MarketName } from '@/components/TokenIcon.tsx';
 import { SaveWalletButton } from '@/components/SavedWallets.tsx';
 import { compareHref } from '@/lib/compare.ts';
-import { copyHref } from '@/lib/copy.ts';
 
-const POLL_MS = 30_000;
 
-export function TraderView({ query }: { readonly query: string }) {
+/**
+ * The query is the last segment of the address bar: `/traders/0xabc…`,
+ * `/traders/0xab` or `/traders/4532`. Read after mount, because the page was
+ * prerendered once for a placeholder; re-read on every client navigation.
+ */
+export function TraderFromPath() {
+  const pathname = usePathname();
+  const [query, setQuery] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    const segment = window.location.pathname.replace(/\/+$/, '').split('/').pop() ?? '';
+    setQuery(decodeURIComponent(segment));
+  }, [pathname]);
+  if (query === undefined) return <Skeleton className="h-[64px]" />;
+  return <TraderView key={query} query={query} />;
+}
+
+function TraderView({ query }: { readonly query: string }) {
   const parsed = useMemo(() => parseTraderQuery(query), [query]);
   if (parsed.kind === 'prefix') return <PrefixSearch query={query} prefix={parsed.prefix} />;
   return <TraderProfile query={query} parsed={parsed} />;
@@ -44,7 +56,7 @@ export function TraderView({ query }: { readonly query: string }) {
  */
 function PrefixSearch({ query, prefix }: { readonly query: string; readonly prefix: string }) {
   const router = useRouter();
-  const search = usePoll(() => api.walletSearch(prefix), POLL_MS, `search:${prefix}`);
+  const search = useData(() => api.walletSearch(prefix), `search:${prefix}`);
   const matches = search.data?.data.matches;
   const only = matches !== undefined && matches.length === 1 ? matches[0] : undefined;
   useEffect(() => {
@@ -71,7 +83,6 @@ function PrefixSearch({ query, prefix }: { readonly query: string; readonly pref
     return (
       <>
         {header}
-        <StaleMarker envelope={search.data} />
         <Outcome title={`No recorded owner starts with ${prefix}.`}>
           Only the AccountCreated event ties a wallet to an account id, and most accounts were created before the indexer&apos;s start
           block, so their owner is not recorded. This does NOT mean the address has no history. Paste the full address to ask the Exchange
@@ -84,7 +95,6 @@ function PrefixSearch({ query, prefix }: { readonly query: string; readonly pref
   return (
     <>
       {header}
-      <StaleMarker envelope={search.data} />
       <section className="rounded-[12px] border border-border2 bg-card px-[18px] py-4 text-[13px]">
         <b className="text-text">
           {capped ? `The first ${formatCount(matches.length)} recorded owners` : `${formatCount(matches.length)} recorded owners`} start with {prefix}.
@@ -113,7 +123,7 @@ function TraderProfile({ query, parsed }: { readonly query: string; readonly par
 
   // One lookup by whatever was typed. An address resolves to a profile or to
   // `not-linked`; an id resolves to a profile or a 404. Both are answers.
-  const lookup = usePoll(
+  const lookup = useData(
     async () => {
       if (parsed.kind === 'address') return api.wallet(parsed.address);
       if (parsed.kind === 'account') {
@@ -122,30 +132,27 @@ function TraderProfile({ query, parsed }: { readonly query: string; readonly par
       }
       throw new ApiError('', 400, parsed.reason);
     },
-    POLL_MS,
     `wallet:${query}`,
   );
 
   const found = lookup.data?.data.kind === 'found' ? lookup.data.data.profile : undefined;
   const accountId = found?.accountId;
-  const [limit, setLimit] = useState(LIST_STEP);
+  // The archive keeps the latest `accountListLimit` round trips per account: read them all, once.
+  const keep = useMeta()?.accountListLimit;
   const [history, setHistory] = useState<'trips' | 'trades'>('trips');
-  const positions = usePoll(
+  const positions = useData(
     () => (accountId === undefined ? Promise.reject(new Error('no account yet')) : api.accountPositions(accountId)),
-    POLL_MS,
     `positions:${accountId ?? '-'}`,
   );
-  const trips = usePoll(
-    () => (accountId === undefined ? Promise.reject(new Error('no account yet')) : api.roundTrips(accountId, limit)),
-    POLL_MS,
-    `trips:${accountId ?? '-'}:${limit}`,
+  const trips = useData(
+    () => (accountId === undefined || keep === undefined ? Promise.reject(new Error('no account yet')) : api.roundTrips(accountId, keep)),
+    `trips:${accountId ?? '-'}:${keep ?? '-'}`,
   );
   // THE WINDOW: the account's UTC days, straight off the indexer's TraderDay
   // table. The tiles sum them; the chart draws them. Lifetime figures come from
   // the profile and are labelled as lifetime.
-  const days = usePoll(
+  const days = useData(
     () => (accountId === undefined ? Promise.reject(new Error('no account yet')) : api.accountDays(accountId, t)),
-    POLL_MS,
     `days:${accountId ?? '-'}:${t}`,
   );
   const dayRows = days.data?.data;
@@ -156,7 +163,7 @@ function TraderProfile({ query, parsed }: { readonly query: string; readonly par
   const windowTitle =
     window === undefined
       ? undefined
-      : `Summed over whole UTC days, ${t === '24h' ? 'yesterday and today so far' : 'from the day the window starts through today so far'}; this account traded on ${formatCount(window.days)} of those days.`;
+      : `Summed over whole UTC days, ${t === '24h' ? 'the day before the data ends and the day it ends on' : 'from the day the window starts through the day the data ends on'}; this account traded on ${formatCount(window.days)} of those days.`;
 
   // ── the three non-profile outcomes ───────────────────────────────────────
   if (parsed.kind === 'invalid') {
@@ -183,13 +190,12 @@ function TraderProfile({ query, parsed }: { readonly query: string; readonly par
     return (
       <>
         <PageHeader title="Trader" thin={shortAddress(lookup.data.data.address)} subtitle="Profile, open positions and round-trip history for this address." />
-        <StaleMarker envelope={lookup.data} />
         <Outcome title={lookup.data.data.accountId === undefined ? 'This address has no account the index or the Exchange can see.' : `This address owns account #${lookup.data.data.accountId}, which has no indexed activity.`}>
           {lookup.data.data.reason}
           {lookup.data.data.accountId !== undefined && (
             <>
               {' '}
-              <Link href={`/traders/${lookup.data.data.accountId}`}>Open account #{lookup.data.data.accountId}</Link> to watch for its first trade.
+              <Link href={`/traders/${lookup.data.data.accountId}`}>Open account #{lookup.data.data.accountId}</Link>.
             </>
           )}
         </Outcome>
@@ -201,7 +207,6 @@ function TraderProfile({ query, parsed }: { readonly query: string; readonly par
   const p = found;
   const resolvedBy = lookup.data?.data.kind === 'found' ? lookup.data.data.resolvedBy : undefined;
   const heading = p === undefined ? (parsed.kind === 'address' ? shortAddress(parsed.address) : `#${parsed.accountId}`) : p.address === '' ? `#${p.accountId}` : shortAddress(p.address);
-  const curve = trips.data === undefined ? undefined : cumulativePnl(trips.data.data);
   const rows = trips.data?.data;
   const floor = p?.performance.minRoundTripsForRatios;
   const windowWinRate = window === undefined || floor === undefined ? undefined : winRateOf(window.wins, window.roundTrips, floor);
@@ -220,7 +225,7 @@ function TraderProfile({ query, parsed }: { readonly query: string; readonly par
               Account {p.accountId}
               {p.address !== '' && <> · <span className="num break-all" title={p.address}>{p.address}</span></>}
               {p.firstTradeAtMs !== undefined && <> · first trade {formatDayLong(p.firstTradeAtMs)}</>}
-              {' · '}last active {formatAge(Date.now() - p.lastActiveAtMs)} ago · {formatCount(p.performance.roundTrips)} round trips lifetime
+              {' · '}last active {formatDayLong(p.lastActiveAtMs)} · {formatCount(p.performance.roundTrips)} round trips lifetime
               {resolvedBy === 'chain' && ' · owner resolved by the Exchange contract'}
             </>
           )
@@ -233,17 +238,11 @@ function TraderProfile({ query, parsed }: { readonly query: string; readonly par
                 Compare
               </Link>
             )}
-            {p !== undefined && (
-              <Link href={copyHref(p.accountId)} className="seg no-underline" title="Replay this trader's last 30 days onto an account of your size, from indexed data. Nothing is sent.">
-                What if I&rsquo;d copied?
-              </Link>
-            )}
             <TimeframePills labels={WHOLE_DAY_PILLS} />
           </>
         }
       />
 
-      <StaleMarker envelope={lookup.data} />
       <ErrorNote error={lookup.error} what="Trader profile" />
 
       <AccountSummary profile={p} positions={positions.data?.data.positions} positionsFailed={positions.error !== undefined && positions.data === undefined} />
@@ -264,12 +263,12 @@ function TraderProfile({ query, parsed }: { readonly query: string; readonly par
               secondary={
                 <>
                   <div>{t === 'all' ? `realised ${formatSignedMoney(p.realisedPnlAusd)} · funding ${formatSignedMoney(p.fundingAusd)} · fees ${formatMoney(p.feesPaidAusd)}` : `lifetime ${formatSignedMoney(p.netPnlAusd)}`}</div>
-                  <div>{t === 'all' ? `curve: the last ${formatCount(curve?.length ?? 0)} round trips` : `realised ${formatSignedMoney(window.realisedPnlAusd)} · funding ${formatSignedMoney(window.fundingAusd)} · fees ${formatMoney(window.feesAusd)}`}</div>
+                  <div>{t === 'all' ? 'curve: net PnL by UTC day, since the first' : `realised ${formatSignedMoney(window.realisedPnlAusd)} · funding ${formatSignedMoney(window.fundingAusd)} · fees ${formatMoney(window.feesAusd)}`}</div>
                 </>
               }
-              sparkline={t === 'all' ? (curve !== undefined && curve.length >= 2 ? curve : undefined) : dayCurve !== undefined && dayCurve.length >= 2 ? dayCurve.map((d) => d.cumulativeAusd) : undefined}
-              sparklineColor={(t === 'all' ? (curve?.at(-1) ?? 0) : window.netPnlAusd) < 0 ? COLORS.danger : COLORS.safe}
-              sparklineNote={t === 'all' ? 'not enough round trips for a curve' : `${formatCount(window.days)} day${window.days === 1 ? '' : 's'} with activity: not enough for a curve`}
+              sparkline={dayCurve !== undefined && dayCurve.length >= 2 ? dayCurve.map((d) => d.cumulativeAusd) : undefined}
+              sparklineColor={(t === 'all' ? p.netPnlAusd : window.netPnlAusd) < 0 ? COLORS.danger : COLORS.safe}
+              sparklineNote={`${formatCount(window.days)} day${window.days === 1 ? '' : 's'} with activity: not enough for a curve`}
             />
             <StatTile
               label={`Volume · ${windowLabel}`}
@@ -368,7 +367,7 @@ function TraderProfile({ query, parsed }: { readonly query: string; readonly par
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-[10px]">
           <h2 className="m-0 text-[15px] font-bold tracking-[-0.01em]">Open positions</h2>
           <span className="text-[12.5px] text-muted">
-            {positions.data?.data.asOfMs === undefined ? 'mark and liquidation price from the venue' : `marks as of ${formatAge(Date.now() - positions.data.data.asOfMs)} ago · liquidation price from the risk maths`}
+            {positions.data?.data.asOfMs === undefined ? 'at the last indexed block' : `at the last indexed block, ${formatWhen(positions.data.data.asOfMs)} UTC · each contract’s last mark · liquidation price from the risk maths`}
           </span>
         </div>
         <ErrorNote error={accountId === undefined ? undefined : positions.error} what="Open positions" />
@@ -394,16 +393,15 @@ function TraderProfile({ query, parsed }: { readonly query: string; readonly par
           accountId === undefined ? <Skeleton className="h-[200px] w-full" /> : <FillsPanel accountId={accountId} />
         ) : (
           <>
-        <ErrorNote error={accountId === undefined ? undefined : trips.error} what="Round trips" />
+        <ErrorNote error={accountId === undefined || keep === undefined ? undefined : trips.error} what="Round trips" />
         <TripsTable rows={rows} />
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-[11.5px] text-muted2">
-          <span>Net PnL per round trip is realised + funding − fees over the position&rsquo;s life. Entry is unknown for a position that predates the index.</span>
-          {rows !== undefined && mayHaveMore(rows.length, limit) && (
-            <button type="button" className="btn" onClick={() => setLimit(nextLimit(limit))}>
-              Show more
-            </button>
+          <span>Net PnL per round trip is realised + funding over the position&rsquo;s life, before fees. Entry is unknown for a position that predates the index.</span>
+          {rows !== undefined && p !== undefined && keep !== undefined && p.performance.roundTrips > rows.length && (
+            <span>
+              The latest {formatCount(rows.length)} of {formatCount(p.performance.roundTrips)} round trips; the archive keeps {formatCount(keep)} per account.
+            </span>
           )}
-          {rows !== undefined && rows.length >= LIST_CAP && <span>Showing the most recent {formatCount(LIST_CAP)}.</span>}
         </div>
           </>
         )}
@@ -487,7 +485,7 @@ function PositionsTable({
   readonly loading: boolean;
 }) {
   const rows: readonly AssessedPosition[] | undefined =
-    assessed ?? (fallback === undefined ? undefined : fallback.map((position) => ({ position, reason: 'the venue could not be asked for a mark' })));
+    assessed ?? (fallback === undefined ? undefined : fallback.map((position) => ({ position, reason: 'no mark was exported for it' })));
   const cell = 'num px-[10px] py-[10px] text-right whitespace-nowrap';
   return (
     <div className="card overflow-x-auto">

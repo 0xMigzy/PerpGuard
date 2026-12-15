@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import type { DirectionalExposure, RiskSnapshot } from '@perpguard/shared';
-import { formatAge, formatAusdExact, formatCount, formatMoney, formatPct } from '@/lib/format.ts';
+import { formatWhen, formatAusdExact, formatCount, formatMoney, formatPct } from '@/lib/format.ts';
 import { directionWord, hasShortfall, wholeDays } from '@/lib/risk.ts';
 import { VAR } from '@/lib/theme.ts';
 import { Skeleton } from '@/components/Skeleton.tsx';
@@ -106,7 +106,7 @@ function OpenInterestCard({ s }: { readonly s: RiskSnapshot }) {
         <InfoTip
           text={
             <>
-              One side, at the venue&rsquo;s marks: every long is matched by a short, so a long/short split is always 50/50 and is not shown. Total position value, both sides:{' '}
+              One side, at each contract&rsquo;s last mark: every long is matched by a short, so a long/short split is always 50/50 and is not shown. Total position value, both sides:{' '}
               {formatMoney(s.totals.notionalAusd)}. Posted margin {formatMoney(s.totals.marginAusd)} (long {formatMoney(s.totals.longMarginAusd)}, short{' '}
               {formatMoney(s.totals.shortMarginAusd)}).
             </>
@@ -195,8 +195,8 @@ function InsuranceCard({ s }: { readonly s: RiskSnapshot }) {
       <div className="flex items-center justify-between gap-2">
         <span className="metric-label">Insurance funds</span>
         <InfoTip
-          text={`${formatCount(s.insurance.marketsWithReading)} per-market balances read off the Exchange contract and added together: how much money the funds hold. Each fund pays only for its own market, so cover is shown per market, never pooled.${
-            s.asOf.insuranceAtMs === undefined ? '' : ` Read ${formatAge(Date.now() - s.asOf.insuranceAtMs)} ago.`
+          text={`${formatCount(s.insurance.marketsWithReading)} per-market balances read off the Exchange contract at export and added together: how much money the funds hold. Each fund pays only for its own market, so cover is shown per market, never pooled.${
+            s.asOf.insuranceAtMs === undefined ? '' : ` Read ${formatWhen(s.asOf.insuranceAtMs)} UTC.`
           }`}
         />
       </div>

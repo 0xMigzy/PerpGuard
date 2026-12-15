@@ -3,7 +3,7 @@
  *
  * Every figure is the one the trader profile shows, computed by the profile's
  * own helpers (`sumDays`, `winRateOf`, `accountSummary`), so a wallet reads the
- * same here as on its own page. Ratios are withheld under the backend's floor,
+ * same here as on its own page. Ratios are withheld under the shared floor,
  * exactly as there.
  */
 import type { MarketPnl, TraderDayPoint, WalletProfile } from '@perpguard/shared';
@@ -44,7 +44,7 @@ export function withRemoved(ids: readonly number[], id: number): readonly number
 export interface CompareColumn {
   readonly accountId: number;
   readonly address: string;
-  /** Free + margin + unrealised, now; undefined while positions are not all priced. */
+  /** Free + margin + unrealised at the last indexed block; undefined while positions are not all priced. */
   readonly equityAusd: number | undefined;
   readonly window: {
     readonly netPnlAusd: number;

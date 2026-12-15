@@ -3,30 +3,6 @@ packages:
   - packages/*
 
 allowBuilds:
-  '@reown/appkit': false
-  bigint-buffer: false
   bufferutil: false
   esbuild: true
-  keccak: false
-  protobufjs: false
   utf-8-validate: false
-
-# `apps/backend` and `apps/bot` depend on each other, and that is deliberate:
-# the bot consumes the alerts and risk CONTRACTS (AlertMessage, RiskAssessment,
-# the engine), while `apps/backend/src/server.ts` is the composition root that
-# starts the bot. The MODULE graph is acyclic — the bot imports the alerts
-# modules, and nothing in the alerts layer imports the server — so nothing
-# circular is ever evaluated at runtime.
-#
-# This setting is safe here because NO TASK IN THIS WORKSPACE PRODUCES ANYTHING
-# ANOTHER CONSUMES. Every `typecheck` is `tsc --noEmit` over source, so the order
-# they run in cannot change the result; there is no build step whose output the
-# other package would have to wait for. If a task ever does emit something, this
-# line stops being safe and the cycle has to be broken before that lands.
-#
-# The real fix, in short: the
-# contract types move to `packages/shared`, the bot's two calls into
-# `alerts/render` and `alerts/rules` are INVERTED into an injected renderer
-# rather than moved, and the two integration tests move to `apps/backend`. The
-# alerts layer itself stays where `CLAUDE.md` puts it.
-ignoreWorkspaceCycles: true

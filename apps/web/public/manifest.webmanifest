@@ -1,7 +1,7 @@
 {
   "name": "PerpGuard",
   "short_name": "PerpGuard",
-  "description": "Real-time risk monitoring for Perpl traders on Monad.",
+  "description": "Liquidation analytics for Perpl.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#07080D",

@@ -4,22 +4,20 @@ import Link from 'next/link';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { DirectionalExposure, ExposedPosition, MarketExposure } from '@perpguard/shared';
 import { api } from '@/lib/api.ts';
-import { formatAge, formatAusdExact, formatCount, formatMoney, formatPct, formatPriceAsServed, formatSignedMoney, formatWhen, shortAddress } from '@/lib/format.ts';
+import { formatAusdExact, formatCount, formatMoney, formatPct, formatPriceAsServed, formatSignedMoney, formatWhen, shortAddress } from '@/lib/format.ts';
 import { chartRungs, exposedAt, formatMove, hasShortfall, ladderFor, marketLabel, rungAt, sideExposed } from '@/lib/risk.ts';
 import { VAR } from '@/lib/theme.ts';
 import { bufferTier } from '@/lib/traders.ts';
-import { usePoll } from '@/lib/usePoll.ts';
+import { useData } from '@/lib/useData.ts';
 import { ErrorNote } from '@/components/ErrorNote.tsx';
 import { PageHeader } from '@/components/PageHeader.tsx';
 import { Skeleton } from '@/components/Skeleton.tsx';
-import { StaleMarker } from '@/components/StaleMarker.tsx';
 import { LADDER_COLORS, LadderChart } from '@/components/charts/LadderChart.tsx';
 import { MarketName, TokenIcon } from '@/components/TokenIcon.tsx';
 import { InfoTip, PANEL, RiskKpis } from './RiskKpis.tsx';
 import { ShortLine } from '@/components/Explain.tsx';
 import { riskSentence } from '@/lib/summary.ts';
 
-const POLL_MS = 30_000;
 const DEFAULT_MOVE = -0.1;
 const LARGEST = 10;
 const TIER_COLOR = { past: VAR.danger, danger: VAR.danger, watch: VAR.watch, safe: VAR.safe, unknown: VAR.muted } as const;
@@ -27,7 +25,7 @@ const TIER_COLOR = { past: VAR.danger, danger: VAR.danger, watch: VAR.watch, saf
 /**
  * Risk is a POINT-IN-TIME SNAPSHOT: contract state at one block, so it has no
  * timeframe control and the header carries the block instead. Every figure on
- * the page reads ONE ladder the backend computed: the tiles are its ±5% and
+ * the page reads ONE ladder the export computed: the tiles are its ±5% and
  * ±10% rungs, the slider walks it, the by-market table is the same rungs per
  * market. Nothing here executes anything and nothing here is an account view.
  *
@@ -37,7 +35,7 @@ const TIER_COLOR = { past: VAR.danger, danger: VAR.danger, watch: VAR.watch, saf
  * is compared per market only: a fund pays for its own market.
  */
 export function RiskView() {
-  const poll = usePoll(api.risk, POLL_MS, 'risk');
+  const poll = useData(api.risk, 'risk');
   const s = poll.data?.data;
   const [marketId, setMarketId] = useState<number | undefined>(undefined);
   const [move, setMove] = useState(DEFAULT_MOVE);
@@ -71,14 +69,13 @@ export function RiskView() {
       />
 
       {s !== undefined && riskSentence(s) !== undefined && <p className="mt-[-6px] mb-4 text-[13.5px] leading-[1.5] text-text2">{riskSentence(s)}</p>}
-      <StaleMarker envelope={poll.data} />
       <ErrorNote error={poll.error} what="The risk snapshot" />
 
       <RiskKpis s={s} />
 
       {s !== undefined && s.counted.priced === 0 && (
         <div className="panel mb-4 px-[18px] py-6 text-center">
-          <div className="text-[15px] font-semibold text-text">No open position can be priced right now.</div>
+          <div className="text-[15px] font-semibold text-text">No open position could be priced at the last indexed block.</div>
           <div className="mt-1 text-[12.5px] text-muted">
             {s.counted.positions === 0 ? 'The index holds no open position.' : `${formatCount(s.counted.positions)} are open; none has a mark, a margin config and a known entry.`}
             {' '}The ladder below is empty by construction, not by error.
@@ -200,7 +197,7 @@ export function RiskView() {
           <path d="M12 8v5M12 16.5v.01" />
         </svg>
         <ShortLine line="Shows what’s at risk, not what will be lost">
-          Liquidated positions need buyers. With few buyers they sell lower, deepening losses. We can&rsquo;t see the live order book, so that isn&rsquo;t modelled.
+          Liquidated positions need buyers. With few buyers they sell lower, deepening losses. The index has no order book, so that isn&rsquo;t modelled.
         </ShortLine>
       </div>
 
@@ -208,7 +205,7 @@ export function RiskView() {
         <div className="mt-3 text-[11.5px] text-muted2">
           {formatCount(s.counted.unpriced)} of {formatCount(s.counted.positions)} open positions are not in these figures:{' '}
           {Object.entries(s.counted.unpricedReasons).map(([reason, n]) => `${formatCount(n)} because ${reason}`).join('; ')}. Marks as of{' '}
-          {s.asOf.marksAtMs === undefined ? 'unknown' : `${formatAge(Date.now() - s.asOf.marksAtMs)} ago`}.
+          {s.asOf.marksAtMs === undefined ? 'unknown' : `${formatWhen(s.asOf.marksAtMs)} UTC`}.
         </div>
       )}
     </div>

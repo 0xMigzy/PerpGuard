@@ -140,7 +140,7 @@ export function walletInsights(input: InsightInputs): InsightsResult {
     });
   }
 
-  // 6. Sizing: the largest open position against the account's equity, now.
+  // 6. Sizing: the largest open position against the account's equity at the last indexed block.
   const priced = input.openPositions.filter((p) => p.notionalAusd !== undefined && p.notionalAusd > 0);
   if (priced.length > 0 && input.equityAusd !== undefined && input.equityAusd > 0) {
     const largest = priced.reduce((a, b) => (b.notionalAusd! > a.notionalAusd! ? b : a));
@@ -148,7 +148,7 @@ export function walletInsights(input: InsightInputs): InsightsResult {
       key: 'sizing',
       label: 'Position size',
       text: `Largest open position: ${marketName(largest.market)} ${largest.side}, ${money(largest.notionalAusd!)} notional, ${multiple(largest.notionalAusd! / input.equityAusd)} equity.`,
-      detail: `Equity ${money(input.equityAusd)} (free + margin + unrealised), now; notional at the venue's mark.`,
+      detail: `Equity ${money(input.equityAusd)} (free + margin + unrealised) at the last indexed block; notional at the contract's last mark.`,
       tone: 'neutral',
     });
   }

@@ -1,5 +1,5 @@
 {
- "_note": "Captured 2026-10-05 ~07:10 UTC from the VPS. Trimmed: the 11 Perpl live tickers, one k-/1000-prefixed pair, one Hyperliquid delisted coin, one Binance symbol absent from fundingInfo. See docs/notes/perpl-funding-interval-2026-10-05.md.",
+ "_note": "Captured 2026-10-05 ~07:10 UTC from the VPS. Trimmed: the 11 Perpl live tickers, one k-/1000-prefixed pair, one Hyperliquid delisted coin, one Binance symbol absent from fundingInfo. See docs/research/perpl-funding-interval-2026-10-05.md.",
  "hyperliquid": {
   "request": {
    "type": "metaAndAssetCtxs"

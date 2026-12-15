@@ -8,7 +8,6 @@ import {
   formatAusdExact,
   formatMultiple,
   formatFundingPct,
-  blocksToApproxMs,
   formatAge,
   formatDecimalString,
   formatPrice,
@@ -91,7 +90,6 @@ test('ages pick the coarsest unit that still says something', () => {
   assert.equal(formatAge(12_400), '12 s');
   assert.equal(formatAge(4_120 * 300), '21 min');
   assert.equal(formatAge(5_400_000), '1.5 h');
-  assert.equal(blocksToApproxMs(4_120), 1_236_000);
 });
 
 test('short addresses keep both ends', () => {

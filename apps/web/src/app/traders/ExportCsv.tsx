@@ -6,13 +6,13 @@ import { api } from '@/lib/api.ts';
 import { formatCount } from '@/lib/format.ts';
 import { flowsCsv, tradersCsv, type FlowSort, type TableSort } from '@/lib/traders.ts';
 
-/** The backend's own page cap for the traders list. */
+/** The page size the traders list is read in. */
 const EXPORT_PAGE = 200;
 
 /**
  * Downloads the WHOLE of the current ranking for the current window (and
  * search, if one is active), not just the fifty on screen: it pages through
- * the same endpoint the table reads, in the backend's order.
+ * the same list the table reads, in its order.
  */
 export function ExportCsv({
   timeframe,

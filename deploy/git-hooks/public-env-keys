@@ -2,11 +2,11 @@
 # block a commit that mentions them. One name per line, with the reason.
 # Everything not listed here is treated as secret. Never add a key whose value
 # carries a token (the QuickNode RPC URL does; it is deliberately absent).
-ENVIO_PERPL_EXCHANGE          # the Exchange proxy address, public on chain and in CLAUDE.md
+ENVIO_PERPL_EXCHANGE          # the Exchange proxy address, public on chain and in the README
 ENVIO_PERPGUARD_START_BLOCK   # a block number
 ENVIO_PERPL_HYPERSYNC_URL     # Envio's public HyperSync host, no token in it
 ENVIO_PG_HOST                 # 127.0.0.1
 ENVIO_PG_DATABASE             # the local database name
 PUBLIC_WEB_URL                # the site's public address
-PEER_BOT_USERNAME             # the other deployment's Telegram bot handle, public by nature (it is on the site)
-PERPL_ENROLMENT_ORIGIN        # this deployment's own public site origin (https://perpguard.app), the same value as PUBLIC_WEB_URL
+PEER_BOT_USERNAME             # a Telegram bot handle, public by nature
+PERPL_ENROLMENT_ORIGIN        # the site's public origin (https://perpguard.app)

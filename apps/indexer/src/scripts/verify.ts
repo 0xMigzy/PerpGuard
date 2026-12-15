@@ -13,8 +13,8 @@
  */
 import { Client } from "pg";
 import {
-  PerplVenue,
   classifyIndexerHealth,
+  fetchPerplContext,
   describeIndexerHealth,
   loadNetworkConfig,
   type IndexerProgress,
@@ -309,8 +309,7 @@ if (behind > CAUGHT_UP_WITHIN_BLOCKS) {
   );
 } else {
   try {
-    const venue = new PerplVenue(loadNetworkConfig("mainnet", process.env));
-    const context = await venue.getContext();
+    const context = await fetchPerplContext(loadNetworkConfig("mainnet", process.env));
     const ours = await db.query(
     `select m.id, m.name,
             coalesce(sum(d."volumeCNS") filter (where d.day >= (now() - interval '24 hours')), 0)::text as vol
@@ -350,7 +349,6 @@ if (behind > CAUGHT_UP_WITHIN_BLOCKS) {
           ? `${compared} markets compared, worst is ${worst.name} at ${worst.ratio.toFixed(2)}x`
           : `${worst.name} is ${worst.ratio.toFixed(2)}x off: check the notional scaling`,
     );
-    venue.disconnect();
   } catch (error) {
     record("24h volume vs the venue's dva", false, `could not reach the venue: ${String(error)}`);
   }

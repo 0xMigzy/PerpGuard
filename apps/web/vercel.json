@@ -1,0 +1,23 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "pnpm build",
+  "outputDirectory": "out",
+  "git": { "deploymentEnabled": false },
+  "cleanUrls": true,
+  "redirects": [
+    { "source": "/bot", "destination": "/", "permanent": true },
+    { "source": "/bot/guide", "destination": "/", "permanent": true },
+    { "source": "/alerts", "destination": "/", "permanent": true },
+    { "source": "/protect", "destination": "/", "permanent": true },
+    { "source": "/link", "destination": "/", "permanent": true },
+    { "source": "/privacy", "destination": "/status", "permanent": true },
+    { "source": "/copy/:id", "destination": "/traders/:id", "permanent": true },
+    { "source": "/wallets", "destination": "/traders", "permanent": true },
+    { "source": "/wallets/:query", "destination": "/traders/:query", "permanent": true }
+  ],
+  "rewrites": [
+    { "source": "/traders/:query.txt", "destination": "/traders/_.txt" },
+    { "source": "/traders/:query", "destination": "/traders/_" }
+  ]
+}

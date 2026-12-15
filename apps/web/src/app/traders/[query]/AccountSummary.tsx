@@ -11,7 +11,7 @@ const tile = (ausd: number): string => formatMoney(ausd);
 const signed = (ausd: number): string => `${ausd > 0 ? '+' : ausd < 0 ? '−' : ''}${tile(Math.abs(ausd))}`;
 
 /**
- * The account's money now, in one strip: equity first, then what it is made
+ * The account's money at the last indexed block, in one strip: equity first, then what it is made
  * of, then what was put in and taken out over its life. The row under the
  * tiles shows the arithmetic and closes it against the lifetime flows, so the
  * six numbers read as one statement about the account. AUSD throughout.

@@ -1,11 +1,11 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { IndexerChip } from './IndexerChip.tsx';
+import { DataEndChip } from './DataEnd.tsx';
 import { SavedWalletsMenu } from './SavedWallets.tsx';
 import { Search } from './Search.tsx';
 import { Tabs } from './Tabs.tsx';
 
-/** One shell for six sections. The chip is the indexer's block, never a network name. */
+/** One shell for every section. The chip says where the archive's data ends. */
 export function Header() {
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-page/90 backdrop-blur-[8px]">
@@ -24,7 +24,7 @@ export function Header() {
             <Search />
           </Suspense>
           <SavedWalletsMenu />
-          <IndexerChip />
+          <DataEndChip />
         </div>
         {/* Suspense: the tabs read the URL's search params to carry the timeframe across sections. */}
         <Suspense fallback={<div className="h-[49px]" aria-hidden="true" />}>

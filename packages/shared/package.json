@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./venues": "./src/venues/index.ts",
     "./risk": "./src/risk/index.ts",
-    "./analytics/account-summary": "./src/analytics/accountSummary.ts"
+    "./analytics/account-summary": "./src/analytics/accountSummary.ts",
+    "./static": "./src/static/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

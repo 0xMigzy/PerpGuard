@@ -4,7 +4,7 @@
  *
  * Everything below the adapter is raw integers in the market's own scaling —
  * `...PNS` prices, `...LNS` lots, `...CNS` AUSD micros — because money maths
- * must not drift. `VenuePosition` is human numbers, so `fromVenuePosition` is
+ * must not drift. A venue position is human numbers, so `fromVenuePosition` is
  * the documented boundary between the two.
  */
 import { numberToScaled } from '../units.ts';
