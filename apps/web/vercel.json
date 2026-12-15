@@ -3,6 +3,7 @@
   "framework": null,
   "buildCommand": "pnpm build",
   "outputDirectory": "out",
+  "git": { "deploymentEnabled": false },
   "cleanUrls": true,
   "redirects": [
     { "source": "/bot", "destination": "/", "permanent": true },

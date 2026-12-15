@@ -101,6 +101,8 @@ Every figure on the site names its window, and [Data & Methodology](https://perp
 
 `pnpm export:data` reads the index in Postgres and writes every file the site needs to `apps/web/public/data/`. It is safe to re-run at any time: it writes to a temporary directory and swaps it in only when complete, so a failed run leaves the previous export untouched. Run it again after 17 Dec 2026 to capture the final state.
 
+The export is not committed: `apps/web/public/data/` is gitignored (62.6 MB in 5,814 files on 14 Dec 2026) and goes to Vercel inside the prebuilt site (see [Deploying to Vercel](#deploying-to-vercel)). The one file an export changes in git is `fixtures/protocol-flows-mainnet.json`.
+
 The database lives on the server; reach it through an SSH tunnel:
 
 ```bash
@@ -110,7 +112,7 @@ ssh -L 5433:127.0.0.1:5432 root@<server>
 # terminal 2, in the repository
 pnpm install
 DATABASE_URL=postgres://<user>:<password>@127.0.0.1:5433/<db> pnpm export:data
-git add apps/web/public/data fixtures/protocol-flows-mainnet.json && git commit -m "data: export to <date>"
+git add fixtures/protocol-flows-mainnet.json && git commit -m "data: treasury scan to <block>"
 ```
 
 - The session is read-only, on schema `perpguard_full` (override with `EXPORT_SCHEMA`).
@@ -120,12 +122,31 @@ git add apps/web/public/data fixtures/protocol-flows-mainnet.json && git commit 
 
 ## Deploying to Vercel
 
-The site is a static export: plain files, no server.
+The site is a static export: plain files, no server. The data is not in git, so Vercel cannot build the site from the repository. It is built on the machine that holds the export and uploaded prebuilt; `apps/web/vercel.json` turns Git deployments off (`git.deploymentEnabled: false`) so that a push never publishes a site without its data.
 
-1. Import the repository in Vercel and set **Root Directory** to `apps/web`. `apps/web/vercel.json` sets everything else: plain static hosting of `out/` built by `pnpm build`, the rewrites (every `/traders/<address or id>` is one page) and the redirects for retired URLs.
-2. Deploy. Every push to the production branch redeploys; a new export is a commit like any other.
+Once, at the repository root (the site imports `packages/shared`, so Vercel is linked at the root with the project's Root Directory set to `apps/web` and Framework Preset "Other"):
 
-From the command line instead, at the repository root (the site imports `packages/shared`, so the whole workspace is uploaded): `pnpm dlx vercel link` once, choosing Root Directory `apps/web`, then `pnpm dlx vercel` for a preview and `pnpm dlx vercel --prod` for production. The tracked files come to about 71 MB, under the Hobby plan's 100 MB CLI upload limit.
+```bash
+pnpm dlx vercel@69.1.0 login
+pnpm dlx vercel@69.1.0 link
+```
+
+Every deploy, at the repository root:
+
+```bash
+pnpm install
+# 1. the data: writes apps/web/public/data/ (database tunnel as above)
+DATABASE_URL=postgres://<user>:<password>@127.0.0.1:5433/<db> pnpm export:data
+# 2. the build: fetch the project settings, then run apps/web's `pnpm build`
+#    (a clean static export to apps/web/out/, data included) and stage it with
+#    vercel.json's redirects and rewrites in .vercel/output/
+pnpm dlx vercel@69.1.0 pull --yes --environment=production
+pnpm dlx vercel@69.1.0 build --prod
+# 3. the deploy: upload .vercel/output/ as is; nothing is built on Vercel
+pnpm dlx vercel@69.1.0 deploy --prebuilt --prod
+```
+
+For a preview instead, pull with `--environment=preview` and drop `--prod` from `build` and `deploy`. The prebuilt output was 74 MB in 5,896 files on 15 Dec 2026, under the Hobby plan's 100 MB CLI upload limit. `.vercel/` is gitignored; it holds a copy of the data after `build`. The CLI is pinned to 69.1.0, the version `vercel build` was checked with on this repository; CLI releases have broken prebuilt builds of pnpm monorepos before (vercel/vercel#15204, #17715).
 
 Locally: `pnpm --filter @perpguard/web build` writes the site to `apps/web/out/`; `pnpm web` serves it in development.
 

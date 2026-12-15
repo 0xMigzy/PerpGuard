@@ -11,8 +11,7 @@ Perpl is a perpetuals exchange on Monad where each position has its own collater
 ## 2. Links
 
 - Site (mainnet): https://perpguard.app
-- Bot (mainnet): [@PerpGuardBot](https://t.me/PerpGuardBot)
-- Setup guide for the testnet deployment, which costs nothing to try: https://testnet.perpguard.app/bot/guide
+- Telegram bot (mainnet and testnet): retired after trading ended; its code is tagged [`v1-live-bot`](https://github.com/0xMigzy/PerpGuard/tree/v1-live-bot)
 - Source: https://github.com/0xMigzy/PerpGuard
 
 ### Videos
@@ -49,8 +48,8 @@ What the definition does not say: that a warning would have arrived in time, or 
 
 | | Mainnet | Testnet |
 | --- | --- | --- |
-| Bot | [@PerpGuardBot](https://t.me/PerpGuardBot) | [@PerpGuardTestnetBot](https://t.me/PerpGuardTestnetBot) |
-| Site | https://perpguard.app | https://testnet.perpguard.app |
+| Telegram bot | retired | retired |
+| Site | https://perpguard.app | retired |
 | Backend service | `perpguard-backend` | `perpguard-backend-testnet` |
 | Chain for actions | Monad mainnet, chain 143, real funds | Monad testnet, chain 10143 |
 | Analytics and the watch tier | Monad mainnet | Monad mainnet |
@@ -84,7 +83,7 @@ On top of these the handlers keep running totals per trader and per market, and 
 
 ## 6. Mainnet proof
 
-Both actions below were sent from @PerpGuardBot on mainnet account #69 with real funds, on the same BTC position (`7398022643720`). Figures are from the mainnet deployment's `action_log` (rows 3 and 4). Block numbers, block times, status and recipient were read from the chain on 14 Oct 2026: both receipts have status `0x1` and are addressed to the Exchange proxy.
+Both actions below were sent from the mainnet Telegram bot on mainnet account #69 with real funds, on the same BTC position (`7398022643720`). Figures are from the mainnet deployment's `action_log` (rows 3 and 4). Block numbers, block times, status and recipient were read from the chain on 14 Oct 2026: both receipts have status `0x1` and are addressed to the Exchange proxy.
 
 **Add margin, 11.5 AUSD**
 
