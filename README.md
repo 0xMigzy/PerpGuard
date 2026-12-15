@@ -12,6 +12,7 @@
 <a href="https://perpguard.app"><img src="https://img.shields.io/badge/mainnet-live-22c55e?style=flat-square&labelColor=161b22" alt="mainnet: live"></a>
 <a href="https://testnet.perpguard.app/bot/guide"><img src="https://img.shields.io/badge/testnet-try%20it%20free-8b5cf6?style=flat-square&labelColor=161b22" alt="testnet: try it free"></a>
 <a href="https://t.me/PerpGuardBot"><img src="https://img.shields.io/badge/telegram-%40PerpGuardBot-26a5e4?style=flat-square&labelColor=161b22" alt="telegram: @PerpGuardBot"></a>
+<a href="https://youtu.be/X9tJaqs48_Q"><img src="https://img.shields.io/badge/demo-watch%20(2%20min)-ff0033?style=flat-square&labelColor=161b22" alt="demo: watch (2 min)"></a>
 <a href="https://github.com/0xMigzy/PerpGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/0xMigzy/PerpGuard/ci.yml?branch=main&label=ci&style=flat-square&labelColor=161b22" alt="ci status"></a>
 <img src="https://img.shields.io/badge/tests-1%2C680-22c55e?style=flat-square&labelColor=161b22" alt="tests: 1,680">
 <img src="https://img.shields.io/badge/indexed-85M%20events-7c3aed?style=flat-square&labelColor=161b22" alt="indexed: 85M events">
@@ -69,8 +70,6 @@ For anyone trading on Perpl, and for anyone who wants to watch an account on Per
 *The alert: the position, its margin and free balance, and two top-ups, each showing the distance it buys.*
 
 ## Screenshots
-
-Watch a two-minute walkthrough of the analytics site: [youtu.be/X9tJaqs48_Q](https://youtu.be/X9tJaqs48_Q)
 
 <table>
 <tr>
