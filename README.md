@@ -8,6 +8,7 @@
 
 <p>
 <a href="https://perpguard.app"><img src="https://img.shields.io/badge/status-archived-64748b?style=flat-square&labelColor=161b22" alt="status: archived"></a>
+<a href="https://youtu.be/X9tJaqs48_Q"><img src="https://img.shields.io/badge/demo-watch%20(2%20min)-ff0033?style=flat-square&labelColor=161b22" alt="demo: watch (2 min)"></a>
 <a href="https://github.com/0xMigzy/PerpGuard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/0xMigzy/PerpGuard/ci.yml?branch=main&label=ci&style=flat-square&labelColor=161b22" alt="ci status"></a>
 <img src="https://img.shields.io/badge/tests-383-22c55e?style=flat-square&labelColor=161b22" alt="tests: 383">
 <img src="https://img.shields.io/badge/built%20for-Monad%20Metropolis-836ef9?style=flat-square&labelColor=161b22" alt="built for: Monad Metropolis">
@@ -16,7 +17,7 @@
 
 </div>
 
-Perpl ended trading on 17 Dec 2026. PerpGuard was built for Monad Metropolis and tested on mainnet with my own funds. It is now the final analytics of every liquidation on Perpl. The earlier version, with the Telegram bot that warned before liquidation and added margin, is tagged [`v1-live-bot`](https://github.com/0xMigzy/PerpGuard/tree/v1-live-bot).
+Perpl ended trading on 17 Dec 2026. PerpGuard was built for Monad Metropolis. It is now the final analytics of every liquidation on Perpl.
 
 ## What it shows
 
@@ -24,11 +25,14 @@ Perpl used isolated margin: each position carried its own collateral, and the ac
 
 From Perpl's launch on 11 Feb 2026 to 14 Dec 2026 (block 130,860,801), 3,194 of 5,044 mainnet liquidations (63.3%) hit accounts whose free balance could have covered the top-up that would have kept the position above maintenance margin. Over the 30 days to 14 Dec 2026: 427 of 706 (60.5%). The site shows the same figures for whatever window is picked, up to the last block exported.
 
-![A trader's page on perpguard.app showing how many of their liquidations were rescuable](docs/images/trader-card.png)
-*A trader's page: their liquidations over the window, and how many their free balance could have prevented.*
-
 ![The PerpGuard Overview page](docs/images/dashboard.png)
 *The Overview: volume, fees and active traders over the window picked; open interest and the exchange balance at the end of the data.*
+
+![The Liquidations page: avoidable losses and how many liquidations were rescuable](docs/images/liquidations.png)
+*Liquidations: every liquidation in the window, and how many the trader's free balance could have prevented.*
+
+![A trader's page on PerpGuard](docs/images/trader-card.png)
+*A trader's page: equity, P&L, volume and liquidations, with how many were rescuable.*
 
 Six sections, all public and read-only: Overview, Markets (with a funding heatmap), Traders (leaderboards and a page for every account), Liquidations, Risk (every open position at the last indexed block, re-priced at each half-percent step from −50% to +50%), and Data & Methodology. Every window (24h, 7d, 30d, all) ends at the last indexed block, and the header says when that was.
 
@@ -177,9 +181,7 @@ pnpm typecheck
 
 Entered in track 01, Onchain Finance & Trading.
 
-Bounties: Perpl "Best Analytics / Risk Tool", Perpl API, Envio, Dynamic.
-
-How each brief was covered at submission (14 Oct 2026, the `v1-live-bot` version): [docs/submission.md](docs/submission.md)
+Bounties: Perpl "Best Analytics / Risk Tool", Envio.
 
 Built during the hackathon: the first commit is dated 26 Sep 2026, and no commit is dated earlier. The only files that predate it are the ones others wrote, listed under Credits.
 
