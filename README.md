@@ -122,10 +122,10 @@ git add apps/web/public/data fixtures/protocol-flows-mainnet.json && git commit 
 
 The site is a static export: plain files, no server.
 
-1. Import the repository in Vercel and set **Root Directory** to `apps/web`. Vercel detects Next.js and pnpm; `apps/web/vercel.json` holds the rewrites (every `/traders/<address or id>` is one page) and the redirects for retired URLs.
+1. Import the repository in Vercel and set **Root Directory** to `apps/web`. `apps/web/vercel.json` sets everything else: plain static hosting of `out/` built by `pnpm build`, the rewrites (every `/traders/<address or id>` is one page) and the redirects for retired URLs.
 2. Deploy. Every push to the production branch redeploys; a new export is a commit like any other.
 
-From the command line instead: `pnpm dlx vercel --cwd apps/web` (preview) and `pnpm dlx vercel --cwd apps/web --prod`.
+From the command line instead, at the repository root (the site imports `packages/shared`, so the whole workspace is uploaded): `pnpm dlx vercel link` once, choosing Root Directory `apps/web`, then `pnpm dlx vercel` for a preview and `pnpm dlx vercel --prod` for production. The tracked files come to about 71 MB, under the Hobby plan's 100 MB CLI upload limit.
 
 Locally: `pnpm --filter @perpguard/web build` writes the site to `apps/web/out/`; `pnpm web` serves it in development.
 
