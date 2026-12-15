@@ -16,43 +16,7 @@
 
 </div>
 
-Perpl ended trading on 17 Dec 2026. PerpGuard was built for Monad Metropolis and tested on mainnet with my own funds. It is now the final analytics of every liquidation on Perpl.
-
-## For recruiters
-
-**PerpGuard**: liquidation analytics for the Perpl perpetuals exchange on Monad, built from a full-history index of the exchange's contract. Built for the Monad Metropolis hackathon. Until trading ended it also ran a Telegram bot that warned before liquidation and added margin on mainnet, tested with my own funds; that version is tagged [`v1-live-bot`](https://github.com/0xMigzy/PerpGuard/tree/v1-live-bot).
-
-**Problem it measured:** On Perpl, each position has its own margin, so traders were liquidated even when their account held enough spare funds to save the position. Nearly two in three liquidations since launch fall in that group (63.3%, 11 Feb to 14 Dec 2026).
-
-**My role:** I designed and built it on my own: the indexer, the data pipeline, the analytics and the web app (and, in v1, the back end and the bot).
-
-**Tech stack**
-- **Front end:** Next.js (static export), React, TypeScript, Tailwind CSS, Recharts
-- **On-chain data:** Envio HyperIndex and HyperSync, viem, PostgreSQL
-- **Data export:** Node.js, node-postgres, Zod
-- **Hosting:** Vercel (static files only, no server)
-- **Quality:** 383 automated tests, GitHub Actions CI
-
-**Architecture**
-
-```text
-Monad mainnet ──▶ Envio HyperSync ──▶ apps/indexer ──▶ PostgreSQL
-                                                          │
-                                                          ▼
-                       Monad RPC (block time, balances) ──▶ pnpm export:data
-                                                          │
-                                                          ▼
-                                     apps/web/public/data/*.json ──▶ Next.js static build ──▶ Vercel
-```
-
-**Highlights**
-- Indexed the exchange's full history from its deployment block: 113 million events, all 5,044 liquidations since launch.
-- Every figure is computed by one tested SQL reader, exported once, and served as static files: no back end to run or pay for.
-- The rebuilt exchange balance is checked against the contract's own balance at one block on every export.
-
-**Links:** [perpguard.app](https://perpguard.app)
-
----
+Perpl ended trading on 17 Dec 2026. PerpGuard was built for Monad Metropolis and tested on mainnet with my own funds. It is now the final analytics of every liquidation on Perpl. The earlier version, with the Telegram bot that warned before liquidation and added margin, is tagged [`v1-live-bot`](https://github.com/0xMigzy/PerpGuard/tree/v1-live-bot).
 
 ## What it shows
 
@@ -96,6 +60,26 @@ Every figure on the site names its window, and [Data & Methodology](https://perp
 **Adding margin reported failure while applying in full.** Perpl's `IncreasePositionCollateral` came back `st: 7 Failed, sr: 32 OrderDescIdTooLow` while the margin was credited to the micro: four of four times on testnet, and on mainnet, account #69, 12 to 13 Oct 2026, 8 of 10 top-ups reported that failure and all 10 were credited by exactly the amount sent. Details in `docs/evidence.md`.
 
 **The index records no per-position fees.** `Position.feesCNS` is never written; fees exist per account per UTC day. Win rate, best and worst round trip, and profit factor are therefore before fees, and the site labels them so.
+
+## Architecture
+
+```text
+Monad mainnet ──▶ Envio HyperSync ──▶ apps/indexer ──▶ PostgreSQL
+                                                          │
+                                                          ▼
+                       Monad RPC (block time, balances) ──▶ pnpm export:data
+                                                          │
+                                                          ▼
+                                     apps/web/public/data/*.json ──▶ Next.js static build ──▶ Vercel
+```
+
+## Tech stack
+
+- **Front end:** Next.js (static export), React, TypeScript, Tailwind CSS, Recharts
+- **On-chain data:** Envio HyperIndex and HyperSync, viem, PostgreSQL
+- **Data export:** Node.js, node-postgres, Zod
+- **Hosting:** Vercel (static files only, no server)
+- **Quality:** 383 automated tests, GitHub Actions CI
 
 ## Exporting the data
 
