@@ -70,6 +70,8 @@ For anyone trading on Perpl, and for anyone who wants to watch an account on Per
 
 ## Screenshots
 
+Watch a two-minute walkthrough of the analytics site: [youtu.be/X9tJaqs48_Q](https://youtu.be/X9tJaqs48_Q)
+
 <table>
 <tr>
 <td width="50%" valign="top">
