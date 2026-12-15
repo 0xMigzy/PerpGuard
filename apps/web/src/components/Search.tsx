@@ -7,7 +7,7 @@ import { isTimeframe } from '@/lib/timeframe.ts';
 /**
  * Global search. From any section, submit opens the trader profile: this is
  * the protocol-to-trader switch and it is one action. Accepts an address in any
- * case (the backend compares case-insensitively), part of an address, or a bare
+ * case (addresses are compared case-insensitively), part of an address, or a bare
  * account id. The selected window is carried, as the tabs carry it.
  *
  * TWO WAYS TO SUBMIT, Enter and the magnifier. The magnifier used to be a

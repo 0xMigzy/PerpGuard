@@ -1,6 +1,6 @@
 /**
  * Pure helpers for the Risk section. No I/O, no React, and NO RISK MATHS:
- * every rung, buffer and shortfall arrived from the backend's one ladder.
+ * every rung, buffer and shortfall arrived from the export's one ladder.
  * These only pick rungs out of it and decide what to draw.
  */
 import type { ExposedPosition, LadderPoint, MarketExposure, RiskSnapshot } from '@perpguard/shared';
@@ -58,7 +58,7 @@ export function chartRungs(ladder: readonly LadderPoint[], moves: readonly numbe
 /**
  * The positions a signed move liquidates, largest first: longs when the move
  * is down, shorts when it is up, and at zero whatever is already past. Uses
- * the rung the backend recorded per position, so this list and the ladder's
+ * the rung the export recorded per position, so this list and the ladder's
  * count are the same selection.
  */
 export function exposedAt(positions: readonly ExposedPosition[], move: number, marketId: number | undefined): readonly ExposedPosition[] {

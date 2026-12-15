@@ -5,11 +5,10 @@ import { api } from '@/lib/api.ts';
 import { formatCount } from '@/lib/format.ts';
 import { walletInsights } from '@/lib/insights.ts';
 import { accountSummary } from '@/lib/traders.ts';
-import { usePoll } from '@/lib/usePoll.ts';
+import { useData } from '@/lib/useData.ts';
 import { ErrorNote } from '@/components/ErrorNote.tsx';
 import { Skeleton } from '@/components/Skeleton.tsx';
 
-const POLL_MS = 60_000;
 
 /**
  * Computed insights: fixed rules over indexed facts (lib/insights.ts). Loads on
@@ -17,7 +16,7 @@ const POLL_MS = 60_000;
  * take ~11 s the first time) never hold the page up.
  */
 export function InsightsPanel({ profile, positions }: { readonly profile: WalletProfile; readonly positions: readonly AssessedPosition[] | undefined }) {
-  const insights = usePoll(() => api.accountInsights(profile.accountId), POLL_MS, `insights:${profile.accountId}`);
+  const insights = useData(() => api.accountInsights(profile.accountId), `insights:${profile.accountId}`);
   const data = insights.data?.data;
 
   let body;

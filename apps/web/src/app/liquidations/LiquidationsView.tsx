@@ -11,12 +11,11 @@ import { chartWindow } from '@/lib/timeframe.ts';
 import { inPeriod, periodLabel, windowRange } from '@/lib/history.ts';
 import { useHistoryStart } from '@/lib/useHistory.ts';
 import { COLORS, OTHER_SERIES } from '@/lib/theme.ts';
-import { usePoll } from '@/lib/usePoll.ts';
+import { useData, useDataEnd } from '@/lib/useData.ts';
 import { BandBars } from '@/components/BandBars.tsx';
 import { ErrorNote } from '@/components/ErrorNote.tsx';
 import { PageHeader } from '@/components/PageHeader.tsx';
 import { Skeleton } from '@/components/Skeleton.tsx';
-import { StaleMarker } from '@/components/StaleMarker.tsx';
 import { StatTile, StatTileSkeleton } from '@/components/StatTile.tsx';
 import { TimeframePills, useTimeframe } from '@/components/TimeframePills.tsx';
 import { MarketName } from '@/components/TokenIcon.tsx';
@@ -24,7 +23,6 @@ import { marketIconSymbol, marketName } from '@/lib/markets.ts';
 import { LiquidationsByDayChart } from '@/components/charts/LiquidationsByDayChart.tsx';
 import { Explain } from '@/components/Explain.tsx';
 
-const POLL_MS = 30_000;
 
 const COLUMNS = ['Time (UTC)', 'Account', 'Market', 'Size', 'Margin lost', 'Shortfall', 'Spare held', 'Verdict'] as const;
 
@@ -41,11 +39,12 @@ export function LiquidationsView() {
   const { fetch: ct, showDays } = chartWindow(t);
   const [limit, setLimit] = useState(LIST_STEP);
 
-  const metrics = usePoll(() => api.metrics(t), POLL_MS, `metrics:${t}`);
-  const summary = usePoll(() => api.liquidationSummary(t), POLL_MS, `liq-summary:${t}`);
-  const markets = usePoll(() => api.markets(t), POLL_MS, `markets:${t}`);
-  const series = usePoll(() => api.series(ct), POLL_MS, `series:${ct}`);
-  const list = usePoll(() => api.liquidations(t, limit), POLL_MS, `liquidations:${t}:${limit}`);
+  const endMs = useDataEnd();
+  const metrics = useData(() => api.metrics(t), `metrics:${t}`);
+  const summary = useData(() => api.liquidationSummary(t), `liq-summary:${t}`);
+  const markets = useData(() => api.markets(t), `markets:${t}`);
+  const series = useData(() => api.series(ct), `series:${ct}`);
+  const list = useData(() => api.liquidations(t, limit), `liquidations:${t}:${limit}`);
 
   const m = metrics.data?.data;
   const r = m?.rescues;
@@ -65,7 +64,6 @@ export function LiquidationsView() {
         right={<TimeframePills />}
       />
 
-      <StaleMarker envelopes={[metrics.data, summary.data, markets.data, series.data, list.data]} />
       <ErrorNote error={metrics.error} what="Liquidation totals" />
 
       {/* ── the finding ─────────────────────────────────────────────────── */}
@@ -113,7 +111,7 @@ export function LiquidationsView() {
               </Explain>
               <p className="mt-[10px] mb-0 text-[12.5px] text-text/85">
                 <span className="eyebrow mr-2">Window</span>
-                <span className="num">{windowRange(m?.sinceMs, m?.untilMs ?? Date.now(), start)}</span>
+                <span className="num">{(m?.untilMs ?? endMs) === undefined ? '…' : windowRange(m?.sinceMs, (m?.untilMs ?? endMs)!, start)}</span>
                 {' · '}
                 {formatCount(r.judgeableCount)} judgeable of {formatCount(r.count)} liquidations. A figure over a different window is a different number.
               </p>
@@ -345,7 +343,7 @@ function LiquidationRow({ row }: { readonly row: LiquidationRecord }) {
           #{row.accountId}
         </Link>
       </td>
-      <td className="px-[10px] py-[10px] whitespace-nowrap" title={row.market.symbol === undefined ? `${row.market.indexerName}: not listed by the venue` : undefined}>
+      <td className="px-[10px] py-[10px] whitespace-nowrap" title={row.market.symbol === undefined ? `${row.market.indexerName}: not in Perpl's market list` : undefined}>
         <span className="font-semibold">
           <MarketName symbol={symbol} icon={marketIconSymbol(row.market)} size={16} />
         </span>

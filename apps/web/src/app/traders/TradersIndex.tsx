@@ -9,24 +9,22 @@ import { formatAusdExact, formatCount, formatMoney, formatPct, formatSignedExact
 import { inWholeDays, periodLabel, wholeDaysLabel, wholeDaysTitle } from '@/lib/history.ts';
 import { useHistoryStart } from '@/lib/useHistory.ts';
 import { DEFAULT_FLOW_SORT, RANKINGS, nextFlowSort, nextTableSort, pageRange, presetSort, rankingFromQuery, rankingInfo, searchParam, sortedDescription, type FlowSort, type RankedColumn, type TableSort, type TableSortKey } from '@/lib/traders.ts';
-import { usePoll } from '@/lib/usePoll.ts';
+import { useData } from '@/lib/useData.ts';
 import { ErrorNote } from '@/components/ErrorNote.tsx';
 import { PageHeader } from '@/components/PageHeader.tsx';
 import { Skeleton } from '@/components/Skeleton.tsx';
-import { StaleMarker } from '@/components/StaleMarker.tsx';
 import { TimeframePills, useTimeframe } from '@/components/TimeframePills.tsx';
 import { CopyAddress } from './CopyAddress.tsx';
 import { ExportCsv } from './ExportCsv.tsx';
 import { TraderCards } from './TraderCards.tsx';
 
-const POLL_MS = 30_000;
 const PAGE = 50;
 const SEARCH_DEBOUNCE_MS = 300;
 
 interface Column {
   readonly key: 'account' | RankedColumn | 'winRate' | 'deposits' | 'withdrawals';
   readonly label: string;
-  /** The period the column covers: the window, or "now". */
+  /** The period the column covers: the window, or "at the end". */
   readonly sub: string;
   readonly title?: string;
 }
@@ -70,13 +68,12 @@ export function TradersIndex() {
     return () => clearTimeout(id);
   }, [typed]);
 
-  const list = usePoll(
+  const list = useData(
     () => api.traders(t, ranking, PAGE, offset, query, sortParam),
-    POLL_MS,
     `traders:${t}:${ranking}:${offset}:${query ?? ''}:${sortParam === undefined ? '' : `${sortParam.key}:${sortParam.direction}`}`,
   );
-  const summary = usePoll(() => api.traderSummary(t), POLL_MS, `trader-summary:${t}`);
-  const oi = usePoll(api.openInterest, POLL_MS, 'oi');
+  const summary = useData(() => api.traderSummary(t), `trader-summary:${t}`);
+  const oi = useData(api.openInterest, 'oi');
 
   const data = list.data?.data;
   const start = useHistoryStart();
@@ -203,7 +200,6 @@ export function TradersIndex() {
           {data?.query !== undefined && <span className="text-text"> Showing matches for {data.query}.</span>}
         </div>
 
-        <StaleMarker envelopes={[list.data, summary.data]} />
         <ErrorNote error={list.error} what="The traders list" />
 
         <div className="overflow-x-auto">

@@ -27,3 +27,9 @@ export const SKEW_PROOF = {
 } as const;
 
 export const METHODOLOGY_DOC_URL = 'https://github.com/0xMigzy/PerpGuard/blob/main/docs/methodology.md';
+
+/** The day Perpl ended trading: the archive's reason to exist. */
+export const TRADING_ENDED_LABEL = 'Dec 17, 2026';
+
+/** How to rebuild the archive's data from the chain. */
+export const REBUILD_DOC_URL = 'https://github.com/0xMigzy/PerpGuard#rebuilding-the-data';

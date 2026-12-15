@@ -6,7 +6,7 @@ export function ErrorNote({ error, what }: { readonly error: unknown; readonly w
   return (
     <div role="alert" className="mb-4 rounded-[10px] border border-danger/40 bg-danger/10 px-4 py-3 text-[13px]">
       <b className="text-danger">{what} could not be loaded.</b>{' '}
-      <span className="text-muted">{describeError(error)} The last figures shown, if any, are from before this.</span>
+      <span className="text-muted">{describeError(error)}</span>
     </div>
   );
 }

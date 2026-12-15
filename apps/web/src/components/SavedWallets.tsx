@@ -152,7 +152,7 @@ export function SavedWalletsMenu() {
             </ul>
           )}
           <p className="m-0 border-t border-border px-[14px] py-[10px] text-[11.5px] leading-[1.45] text-muted2">
-            Saved in this browser only. Clearing site data removes the list. For alerts that actually reach you, watch the address in Telegram.
+            Saved in this browser only. Clearing site data removes the list.
             {saved.refused && <span className="block text-watch">This browser refused to store the list just now.</span>}
           </p>
         </div>
@@ -203,7 +203,7 @@ function SavedRow({ wallet, onOpen, onRemove }: { readonly wallet: SavedWallet; 
       <Link href={`/traders/${wallet.address === '' ? wallet.accountId : wallet.address}`} onClick={onOpen} className="min-w-0 flex-1 no-underline">
         <span className="num block text-[13px] font-semibold text-text">{wallet.address === '' ? `#${wallet.accountId}` : shortAddress(wallet.address)}</span>
         <span className="block text-[11.5px] text-muted2">
-          {state.kind === 'loading' ? 'reading…' : state.kind === 'failed' ? 'could not be read just now' : `${formatCount(state.positions)} open position${state.positions === 1 ? '' : 's'} · account #${formatCount(wallet.accountId)}`}
+          {state.kind === 'loading' ? 'reading…' : state.kind === 'failed' ? 'could not be read' : `${formatCount(state.positions)} open position${state.positions === 1 ? '' : 's'} · account #${formatCount(wallet.accountId)}`}
         </span>
       </Link>
       {state.kind === 'ready' && (

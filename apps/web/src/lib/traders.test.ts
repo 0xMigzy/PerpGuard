@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TraderDayPoint } from '@perpguard/shared';
-import { RANKINGS, bufferTier, cumulativeDays, cumulativePnl, pageRange, parseTraderQuery, rankingFromQuery, searchParam, shareOf, sumDays, tradersCsv, flowsCsv, nextFlowSort, DEFAULT_FLOW_SORT, unrealisedByAccount, winRateOf } from './traders.ts';
+import { RANKINGS, bufferTier, cumulativeDays, pageRange, parseTraderQuery, rankingFromQuery, searchParam, shareOf, sumDays, tradersCsv, flowsCsv, nextFlowSort, DEFAULT_FLOW_SORT, unrealisedByAccount, winRateOf } from './traders.ts';
 
 test('a checksummed address is accepted as an address, in the case it was given', () => {
   assert.deepEqual(parseTraderQuery(' 0x83107A83F5fA8c419F131aa970eb975Bd0225D4D '), {
@@ -30,12 +30,6 @@ test('part of an address is a prefix search, with its 0x restored if it was left
   assert.match((short as { reason: string }).reason, /at least 3 hex/);
   // A bare 40-hex string is a full address, 0x restored.
   assert.deepEqual(parseTraderQuery('83107A83F5fA8c419F131aa970eb975Bd0225D4D'), { kind: 'address', address: '0x83107A83F5fA8c419F131aa970eb975Bd0225D4D' });
-});
-
-test('the PnL curve runs oldest first from zero over the trips given', () => {
-  const trip = (netPnlAusd: number) => ({ netPnlAusd }) as never;
-  assert.deepEqual(cumulativePnl([trip(5), trip(-2), trip(10)]), [10, 8, 13], 'served newest first: 10, then −2, then +5');
-  assert.deepEqual(cumulativePnl([]), []);
 });
 
 test('a negative buffer is PAST liquidation, never a small buffer', () => {

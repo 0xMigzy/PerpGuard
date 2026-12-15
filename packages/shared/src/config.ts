@@ -24,21 +24,12 @@ export interface NetworkConfig {
   readonly collateralDecimals: number;
 }
 
-export interface AppConfig {
-  /** Read-only analytics network. Mainnet by default, so the demo shows real data. */
-  readonly analytics: NetworkConfig;
-  /** Network all trading actions run against. Testnet by default. */
-  readonly trading: NetworkConfig;
-  /** Price data older than this is never acted on. */
-  readonly staleMs: number;
-}
-
 /**
  * Values published at
  * https://docs.perpl.xyz/resources/for-developers/networks-and-configuration.md
  *
  * These exist ONLY so the read-only demo runs without a .env. Every field is
- * overridable per network by env var, and `loadAppConfig(env, { strict: true })`
+ * overridable per network by env var, and `loadNetworkConfig(name, env, { strict: true })`
  * refuses to fall back to this table at all — use strict mode anywhere that
  * signs or sends a transaction.
  */
@@ -64,22 +55,6 @@ const DOC_DEFAULTS: Record<NetworkName, Omit<NetworkConfig, 'name'>> = {
     collateralDecimals: 6,
   },
 };
-
-/**
- * THE BLOCK EXPLORER, PER NETWORK: MonadVision, the first explorer on Monad's
- * own docs page (docs.monad.xyz/tooling-and-infra/block-explorers). A
- * transaction is `<base>/tx/<0x hash>`. Public, with nothing secret in it.
- */
-const EXPLORER_TX_URL: Readonly<Record<NetworkName, string>> = {
-  mainnet: 'https://monadvision.com/tx/',
-  testnet: 'https://testnet.monadvision.com/tx/',
-};
-/** The explorer's transaction URL prefix for a network: append the 0x hash. */
-export function explorerTxUrl(network: NetworkName): string {
-  return EXPLORER_TX_URL[network];
-}
-
-export const DEFAULT_STALE_MS = 10_000;
 
 /** A read-only view of the environment. Injected so config loading stays pure. */
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -182,39 +157,5 @@ export function loadNetworkConfig(
       collateralDecimalsRaw === undefined
         ? defaults.collateralDecimals
         : parseIntStrict(collateralDecimalsRaw, `${p}_COLLATERAL_DECIMALS`),
-  };
-}
-
-function parseNetworkName(raw: string | undefined, varName: string, fallback: NetworkName): NetworkName {
-  if (raw === undefined || raw.trim() === '') return fallback;
-  const value = raw.trim().toLowerCase();
-  const match = NETWORKS.find((n) => n === value);
-  if (match === undefined) {
-    throw new ConfigError(
-      `${varName} must be one of ${NETWORKS.join(' | ')}, got ${JSON.stringify(raw)}`,
-    );
-  }
-  return match;
-}
-
-/**
- * Resolve the whole app config from the environment.
- *
- * Defaults follow the project rule: analytics read from mainnet so the demo
- * shows real data, trading actions go to testnet. Both are selectable via
- * ANALYTICS_NETWORK / TRADING_NETWORK.
- */
-export function loadAppConfig(env: Env, options: LoadOptions = {}): AppConfig {
-  const analyticsNetwork = parseNetworkName(env['ANALYTICS_NETWORK'], 'ANALYTICS_NETWORK', 'mainnet');
-  const tradingNetwork = parseNetworkName(env['TRADING_NETWORK'], 'TRADING_NETWORK', 'testnet');
-
-  const staleRaw = env['STALE_MS']?.trim();
-  const staleMs = staleRaw === undefined || staleRaw === '' ? DEFAULT_STALE_MS : parseIntStrict(staleRaw, 'STALE_MS');
-  if (staleMs <= 0) throw new ConfigError(`STALE_MS must be positive, got ${staleMs}`);
-
-  return {
-    analytics: loadNetworkConfig(analyticsNetwork, env, options),
-    trading: loadNetworkConfig(tradingNetwork, env, options),
-    staleMs,
   };
 }

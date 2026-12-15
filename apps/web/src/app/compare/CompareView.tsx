@@ -20,8 +20,6 @@ import { TimeframePills, useTimeframe } from '@/components/TimeframePills.tsx';
 import { useSavedWallets } from '@/components/SavedWallets.tsx';
 import { ChartTooltip } from '@/components/charts/ChartTooltip.tsx';
 
-const POLL_MS = 60_000;
-
 interface WalletData {
   readonly profile?: WalletProfile | undefined;
   readonly days?: readonly TraderDayPoint[] | undefined;
@@ -29,13 +27,12 @@ interface WalletData {
   readonly error?: string | undefined;
 }
 
-/** The three reads the profile page makes, per account, every minute. A failure stays in its own column. */
+/** The three reads the profile page makes, per account, once per window. A failure stays in its own column. */
 function useCompareData(ids: readonly number[], t: Timeframe): Readonly<Record<number, WalletData>> {
   const [data, setData] = useState<Record<number, WalletData>>({});
   const key = `${ids.join(',')}:${t}`;
   useEffect(() => {
     let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const run = async () => {
       await Promise.all(
         ids.map(async (id) => {
@@ -47,7 +44,7 @@ function useCompareData(ids: readonly number[], t: Timeframe): Readonly<Record<n
               profile.status === 'rejected'
                 ? profile.reason instanceof ApiError && profile.reason.status === 404
                   ? `No account ${id} in the index.`
-                  : 'Could not be read just now.'
+                  : 'Could not be read.'
                 : undefined;
             return {
               ...prev,
@@ -61,14 +58,12 @@ function useCompareData(ids: readonly number[], t: Timeframe): Readonly<Record<n
           });
         }),
       );
-      if (alive) timer = setTimeout(run, POLL_MS);
     };
     // A new window drops the old window's days, so no column shows one window under another's label.
     setData((prev) => Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, { ...v, days: undefined }])));
     void run();
     return () => {
       alive = false;
-      if (timer !== undefined) clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
@@ -281,7 +276,7 @@ const withheld = (v: number | undefined, floor: number, roundTrips: number) =>
 function ROWS(period: string, periodTitle: string): readonly Row[] {
   return [
     { group: 'Now', label: '' },
-    { label: 'Equity', title: 'Free balance + posted margin + unrealised PnL, at the venue’s marks now', cell: (c) => (c.equityAusd === undefined ? <span className="text-muted2">not priced yet</span> : formatMoney(c.equityAusd)) },
+    { label: 'Equity', title: 'Free balance + posted margin + unrealised PnL, at each contract’s last mark at the last indexed block', cell: (c) => (c.equityAusd === undefined ? <span className="text-muted2">not priced yet</span> : formatMoney(c.equityAusd)) },
     { label: 'Open positions', cell: (c) => formatCount(c.openPositions) },
     { group: period, groupTitle: periodTitle, label: '' },
     { label: 'Net PnL', title: 'Realised + funding − fees over the window', cell: (c) => signed(c.window.netPnlAusd) },
@@ -420,7 +415,7 @@ function AddWallet({ ids, onAdd, savedIds }: { readonly ids: readonly number[]; 
         else setMatches(found);
       }
     } catch {
-      setNote('The lookup failed just now. Try again.');
+      setNote('The lookup failed. Try again.');
     } finally {
       setBusy(false);
     }

@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   CHAIN_IDS,
-  DEFAULT_STALE_MS,
   envVarNames,
-  loadAppConfig,
   loadNetworkConfig,
 } from './config.ts';
 import { ConfigError } from './errors.ts';
@@ -84,36 +82,5 @@ describe('loadNetworkConfig', () => {
       assert.equal(config.chainId, 10143);
       assert.equal(config.exchangeAddress, 'value-for-PERPL_TESTNET_EXCHANGE');
     });
-  });
-});
-
-describe('loadAppConfig', () => {
-  it('defaults analytics to mainnet and trading to testnet', () => {
-    const config = loadAppConfig({});
-    assert.equal(config.analytics.name, 'mainnet');
-    assert.equal(config.analytics.chainId, CHAIN_IDS.mainnet);
-    assert.equal(config.trading.name, 'testnet');
-    assert.equal(config.trading.chainId, CHAIN_IDS.testnet);
-    assert.equal(config.staleMs, DEFAULT_STALE_MS);
-  });
-
-  it('makes both networks selectable', () => {
-    const config = loadAppConfig({ ANALYTICS_NETWORK: 'testnet', TRADING_NETWORK: 'mainnet' });
-    assert.equal(config.analytics.name, 'testnet');
-    assert.equal(config.trading.name, 'mainnet');
-  });
-
-  it('accepts a network name in any case', () => {
-    assert.equal(loadAppConfig({ ANALYTICS_NETWORK: 'TestNet' }).analytics.name, 'testnet');
-  });
-
-  it('rejects an unknown network name', () => {
-    assert.throws(() => loadAppConfig({ TRADING_NETWORK: 'devnet' }), ConfigError);
-  });
-
-  it('reads STALE_MS and rejects a non-positive value', () => {
-    assert.equal(loadAppConfig({ STALE_MS: '2500' }).staleMs, 2500);
-    assert.throws(() => loadAppConfig({ STALE_MS: '0' }), ConfigError);
-    assert.throws(() => loadAppConfig({ STALE_MS: '-1' }), ConfigError);
   });
 });

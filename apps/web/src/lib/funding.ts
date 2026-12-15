@@ -33,7 +33,7 @@ export interface HeatColumn {
   readonly startMs: number;
   /** Exclusive. For a settlement column, the settlement itself plus one ms. */
   readonly endMs: number;
-  /** True for the day or week still running: its mean is "so far". */
+  /** True for the day or week the data ends in (or one the window cuts): its mean covers part of it. */
   readonly partial: boolean;
 }
 
@@ -112,7 +112,7 @@ const dayStart = (ms: number) => Math.floor(ms / DAY_MS) * DAY_MS;
 const weekStart = (ms: number) => Math.floor((ms + 3 * DAY_MS) / WEEK_MS) * WEEK_MS - 3 * DAY_MS;
 
 /**
- * Contiguous columns from the window's start to now, so a period with no
+ * Contiguous columns from the window's start to the data's end, so a period with no
  * settlement is a missing column rather than a skipped one. The column still
  * running is partial; so is the first one when the window cuts into it (`cut`).
  */

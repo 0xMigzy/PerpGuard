@@ -3,14 +3,14 @@
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { STATUS_FILTERS, statusFromQuery, type StatusFilter } from '@/lib/markets.ts';
 
-const LABEL: Record<StatusFilter, string> = { all: 'All', live: 'Live', upcoming: 'Upcoming' };
+const LABEL: Record<StatusFilter, string> = { all: 'All', live: 'Open', upcoming: 'Never opened' };
 
 /** `?status=`, so a filtered table is a deep link. The default, All, stays out of the URL. */
 export function useStatusFilter(): StatusFilter {
   return statusFromQuery(useSearchParams().get('status'));
 }
 
-/** All | Live | Upcoming, in the timeframe control's look. Filters the table only. */
+/** All | Open | Never opened, in the timeframe control's look. Filters the table only. */
 export function StatusPills({ counts }: { readonly counts: Readonly<Record<StatusFilter, number>> | undefined }) {
   const router = useRouter();
   const pathname = usePathname();

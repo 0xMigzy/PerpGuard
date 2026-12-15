@@ -169,7 +169,7 @@ function HeatTable({ model }: { readonly model: Model }) {
           <tr className="border-b border-border text-[11px] text-muted">
             <th scope="col" className="sticky left-0 z-[1] bg-card px-2 py-[6px] text-left font-semibold">Market</th>
             <th scope="col" className="px-2 py-[6px] text-right font-semibold whitespace-nowrap">
-              APR now
+              APR at the end
             </th>
             {model.columns.map((c) => (
               <th key={c.startMs} scope="col" className="px-2 py-[6px] text-right font-medium whitespace-nowrap">

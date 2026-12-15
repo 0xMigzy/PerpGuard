@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import type { MarketBreakdown } from '@perpguard/shared';
 import { api } from '@/lib/api.ts';
-import { formatAge, formatAusdExact, formatCount, formatDayLong, formatMoney, formatPct, formatSignedMoney } from '@/lib/format.ts';
+import { formatAusdExact, formatCount, formatDayLong, formatMoney, formatPct, formatSignedMoney, formatWhen } from '@/lib/format.ts';
 import { deltaOf, deltaVsPrevious, lastDays, stackByMarket } from '@/lib/overview.ts';
 import { balanceBefore, rebuiltBalance, treasuryLines } from '@/lib/exchangeBalance.ts';
 import { chartWindow } from '@/lib/timeframe.ts';
@@ -11,13 +11,11 @@ import { periodLabel, wholeDaysLabel } from '@/lib/history.ts';
 import { useHistory, useHistoryStart } from '@/lib/useHistory.ts';
 import { biggestStep, formatMonth } from '@/lib/growth.ts';
 import { GrowthChart } from '@/components/charts/GrowthChart.tsx';
-import { usePoll } from '@/lib/usePoll.ts';
+import { useData, useDataEnd } from '@/lib/useData.ts';
 import { ErrorNote } from '@/components/ErrorNote.tsx';
 import { PageHeader } from '@/components/PageHeader.tsx';
-import { NETWORK_SPLIT } from '@/lib/botPreview.ts';
 import { Skeleton } from '@/components/Skeleton.tsx';
 import { SkewBar } from '@/components/SkewBar.tsx';
-import { StaleMarker } from '@/components/StaleMarker.tsx';
 import { StatTile, StatTileSkeleton } from '@/components/StatTile.tsx';
 import { TimeframePills, useTimeframe } from '@/components/TimeframePills.tsx';
 import { NetFlowChart } from '@/components/charts/NetFlowChart.tsx';
@@ -25,13 +23,10 @@ import { DailyBars } from '@/components/charts/DailyBars.tsx';
 import { LevelChart, type LevelPoint } from '@/components/charts/LevelChart.tsx';
 import { ShortLine } from '@/components/Explain.tsx';
 import { marketName } from '@/lib/markets.ts';
-import { oiHistory, reconciliationText, type OiHistory } from '@/lib/oiHistory.ts';
-import { InfoTip } from '@/components/InfoTip.tsx';
-import Link from 'next/link';
+import { oiHistory, type OiHistory } from '@/lib/oiHistory.ts';
 import { VolumeByMarketChart } from '@/components/charts/VolumeByMarketChart.tsx';
 import { activitySentence, riskSentence } from '@/lib/summary.ts';
 
-const POLL_MS = 30_000;
 
 /**
  * Long and short isolated margin across every listed market, with the headcount.
@@ -69,21 +64,21 @@ export function OverviewView() {
   const historyStart = useHistoryStart();
   const period = periodLabel(t, historyStart);
 
-  const metrics = usePoll(() => api.metrics(t), POLL_MS, `metrics:${t}`);
+  const metrics = useData(() => api.metrics(t), `metrics:${t}`);
   // Since launch, whatever the timeframe: the line under the windowed flow.
-  const allTime = usePoll(() => api.metrics('all'), POLL_MS, 'metrics:all:since-launch');
+  const allTime = useData(() => api.metrics('all'), 'metrics:all:since-launch');
   const history = useHistory();
-  const tvl = usePoll(api.tvl, POLL_MS, 'tvl');
-  const series = usePoll(() => api.series(ct), POLL_MS, `series:${ct}`);
-  const byMarket = usePoll(() => api.seriesByMarket(ct), POLL_MS, `series-markets:${ct}`);
-  const oi = usePoll(api.openInterest, POLL_MS, 'oi');
+  const tvl = useData(api.tvl, 'tvl');
+  const series = useData(() => api.series(ct), `series:${ct}`);
+  const byMarket = useData(() => api.seriesByMarket(ct), `series-markets:${ct}`);
+  const oi = useData(api.openInterest, 'oi');
   // For the summary's risk clause only: the Risk page's own snapshot, from the same cache.
-  const risk = usePoll(api.risk, POLL_MS, 'risk');
+  const risk = useData(api.risk, 'risk');
   // Since launch, whatever the window: the exchange balance is a running total from launch.
-  const seriesAll = usePoll(() => api.series('all'), POLL_MS, 'series:all:balance');
-  const treasury = usePoll(api.protocolTreasuryDays, POLL_MS, 'protocol-treasury-days');
-  const markets = usePoll(() => api.markets(t), POLL_MS, `markets:${t}`);
-  const health = usePoll(api.indexerHealth, POLL_MS, 'indexer-health');
+  const seriesAll = useData(() => api.series('all'), 'series:all:balance');
+  const treasury = useData(api.protocolTreasuryDays, 'protocol-treasury-days');
+  const markets = useData(() => api.markets(t), `markets:${t}`);
+  const endMs = useDataEnd();
 
   const m = metrics.data?.data;
   const days = useMemo(() => (series.data === undefined ? undefined : lastDays(series.data.data, showDays)), [series.data, showDays]);
@@ -92,29 +87,28 @@ export function OverviewView() {
   const tvlNow = tvlReading?.known === true ? tvlReading.totalValueLockedAusd : undefined;
   const balance = useMemo(() => (seriesAll.data === undefined || treasury.data === undefined ? undefined : rebuiltBalance(seriesAll.data.data, treasury.data.data)), [seriesAll.data, treasury.data]);
   const balanceWindow = useMemo(() => (balance === undefined ? undefined : lastDays(balance, showDays)), [balance, showDays]);
-  const lines = treasury.data === undefined ? undefined : treasuryLines(treasury.data.data.scan, Date.now());
+  const lines = treasury.data === undefined ? undefined : treasuryLines(treasury.data.data.scan);
   const tvlSpark = balanceWindow?.map((d) => d.levelAusd);
   const balancePoints = useMemo<readonly LevelPoint[] | undefined>(
     () =>
-      balanceWindow === undefined
+      balanceWindow === undefined || endMs === undefined
         ? undefined
         : [
-            // Whole days at their close; today is the live reading instead.
-            ...balanceWindow.filter((d) => d.dayMs + DAY_MS <= Date.now() || tvlNow === undefined).map((d) => ({ atMs: d.dayMs, value: d.levelAusd })),
-            ...(tvlNow === undefined ? [] : [{ atMs: Math.max(tvlReading?.known === true ? tvlReading.asOfMs : Date.now(), (balanceWindow.at(-1)?.dayMs ?? 0) + 1), value: tvlNow, live: true }]),
+            // Whole days at their close; the last, partial day is the contract's balance read at export instead.
+            ...balanceWindow.filter((d) => d.dayMs + DAY_MS <= endMs || tvlNow === undefined).map((d) => ({ atMs: d.dayMs, value: d.levelAusd })),
+            ...(tvlNow === undefined || tvlReading?.known !== true
+              ? []
+              : [{ atMs: Math.max(tvlReading.asOfMs, (balanceWindow.at(-1)?.dayMs ?? 0) + 1), value: tvlNow, end: `${formatWhen(tvlReading.asOfMs)} UTC, the contract's balance at export` }]),
           ],
-    [balanceWindow, tvlNow, tvlReading],
+    [balanceWindow, tvlNow, tvlReading, endMs],
   );
   const openPositions = markets.data?.data.reduce((sum, mk) => sum + mk.openPositions, 0);
   const skew = skewOf(markets.data?.data);
+  const lastDayNote = endMs === undefined ? '' : `The last day may be partial: the data ends ${formatWhen(endMs)} UTC.`;
   const chartNote = t === '24h' ? 'Day buckets: the last 7 UTC days are shown for a 24h window.' : undefined;
   const oiHist = useMemo(() => (byMarket.data === undefined ? undefined : oiHistory(byMarket.data.data, oi.data?.data.markets)), [byMarket.data, oi.data]);
-  // The like-for-like check: the backend's 5-minute timer, served from memory (no query on this read).
-  const oiCheck = usePoll(api.oiReconciliation, 60_000, 'oi-reconciliation');
-  const oiNote = reconciliationText(oiCheck.data?.data, Date.now());
-  const oiPoints = useMemo(() => (oiHist === undefined ? undefined : oiLevelPoints(oiHist, showDays, Date.now())), [oiHist, showDays]);
+  const oiPoints = useMemo(() => (oiHist === undefined || endMs === undefined ? undefined : oiLevelPoints(oiHist, showDays, endMs)), [oiHist, showDays, endMs]);
   const marketNames = useMemo(() => new Map((byMarket.data?.data ?? []).map((s) => [s.market.marketId, marketName(s.market)])), [byMarket.data]);
-  const block = health.data?.data.latestProcessedBlock;
 
   return (
     // Opts this page into the terminal design system (globals.css).
@@ -122,22 +116,8 @@ export function OverviewView() {
       <PageHeader
         title="Perpl"
         thin="Analytics"
-        subtitle="Everything below is derived from indexed on-chain events. No account needed."
-        note={NETWORK_SPLIT}
-        right={
-          <>
-            {block !== undefined && <span className="chip">indexed to block {formatCount(block)}</span>}
-            <a className="btn primary" href="https://app.perpl.xyz/trade" target="_blank" rel="noopener noreferrer">
-              Trade on Perpl
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M14 4h6v6" />
-                <path d="M20 4 10 14" />
-                <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
-              </svg>
-            </a>
-            <TimeframePills />
-          </>
-        }
+        subtitle="An archive of Perpl on Monad, from launch to the end of trading. Everything below is derived from indexed on-chain events."
+        right={<TimeframePills />}
       />
 
       {metrics.data !== undefined && (
@@ -153,7 +133,6 @@ export function OverviewView() {
           {risk.data !== undefined && riskSentence(risk.data.data) !== undefined && ` ${riskSentence(risk.data.data)}`}
         </p>
       )}
-      <StaleMarker envelopes={[metrics.data, allTime.data, series.data, byMarket.data, seriesAll.data, markets.data]} />
       <ErrorNote error={metrics.error} what="Protocol metrics" />
 
       {/* ── five tiles ──────────────────────────────────────────────────── */}
@@ -171,7 +150,7 @@ export function OverviewView() {
               sparkline={days?.map((d) => d.volumeAusd)}
             />
             <StatTile
-              label="Open interest · now"
+              label="Open interest · at the end"
               value={oi.data === undefined ? '…' : formatMoney(oi.data.data.totalNotional)}
               exact={oi.data === undefined ? undefined : `${formatAusdExact(oi.data.data.totalNotional)}, ${oi.data.data.markets.length} markets`}
               secondary={
@@ -181,12 +160,12 @@ export function OverviewView() {
                 </>
               }
               sparkline={oiPoints?.map((p) => p.value)}
-              sparklineNote={oi.data?.data.asOfMs === undefined ? 'no reading yet' : `level from the venue as of ${formatAge(Date.now() - oi.data.data.asOfMs)} ago`}
+              sparklineNote={oi.data?.data.asOfMs === undefined ? 'no reading' : `open lots × last mark, ${formatWhen(oi.data.data.asOfMs)} UTC`}
             />
             <StatTile
-              label="Exchange balance · now"
+              label="Exchange balance · at export"
               value={tvlNow === undefined ? (tvl.data === undefined ? '…' : 'unknown') : formatMoney(tvlNow)}
-              exact={tvlNow === undefined ? tvlReading?.known === false ? tvlReading.reason : undefined : `${formatAusdExact(tvlNow)}: the Exchange contract's whole AUSD balance, read now. It holds traders' free balances and position margin, and also the per-market insurance funds and protocol balances, so it is not the same as collateral held across accounts.`}
+              exact={tvlNow === undefined ? tvlReading?.known === false ? tvlReading.reason : undefined : `${formatAusdExact(tvlNow)}: the Exchange contract's whole AUSD balance, read from the chain at export. It holds traders' free balances and position margin, and also the per-market insurance funds and protocol balances, so it is not the same as collateral held across accounts.`}
               delta={tvlNow === undefined || treasury.data === undefined ? undefined : deltaOf(tvlNow, balanceBefore(tvlNow, m.collateralFlow.netAusd, treasury.data.data.movements, m.sinceMs))}
               deltaLabel={`in ${period}`}
               secondary="held by the Exchange contract"
@@ -217,16 +196,8 @@ export function OverviewView() {
       <section className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="card px-[18px] py-4">
           <div className="mb-[6px] flex flex-wrap items-baseline justify-between gap-[10px]">
-            <h2 className="m-0 flex items-center gap-[7px] text-[15px] font-bold tracking-[-0.01em]">
-              Open interest
-              <InfoTip label="How the open interest history is drawn">
-                {oiNote.lead} {oiNote.detail}{' '}
-                <Link href="/status#data-quality" className="text-accent-hi underline underline-offset-2">
-                  Per market
-                </Link>
-              </InfoTip>
-            </h2>
-            <span className="text-[12.5px] text-muted">one side · each UTC day&rsquo;s close, then now</span>
+            <h2 className="m-0 text-[15px] font-bold tracking-[-0.01em]">Open interest</h2>
+            <span className="text-[12.5px] text-muted">one side · each UTC day&rsquo;s close, then the last indexed block</span>
           </div>
           <ErrorNote error={byMarket.error} what="Open interest history" />
           {oiPoints === undefined ? (
@@ -238,8 +209,8 @@ export function OverviewView() {
               rows={(p) => topMarkets(p, oiHist!, marketNames)}
             />
           )}
-          <ShortLine className="mt-2" line="Open lots × closing mark, ending on the venue's reading now">
-            Each day is every market&rsquo;s open lots × its closing mark. The index runs from the Exchange&rsquo;s deployment block, so its running lot count is the level itself; the last point is the venue&rsquo;s own reading now.
+          <ShortLine className="mt-2" line="Open lots × closing mark, ending at the last indexed block">
+            Each day is every market&rsquo;s open lots × its closing mark. The index runs from the Exchange&rsquo;s deployment block, so its running lot count is the level itself; the last point is the open lots at the last indexed block × each contract&rsquo;s last mark.
             {chartNote !== undefined && ` ${chartNote}`}
           </ShortLine>
 
@@ -248,7 +219,7 @@ export function OverviewView() {
         <div className="card px-[18px] py-4">
           <div className="mb-[6px] flex flex-wrap items-baseline justify-between gap-[10px]">
             <h2 className="m-0 text-[15px] font-bold tracking-[-0.01em]">Exchange balance</h2>
-            <span className="text-[12.5px] text-muted">held by the contract · each UTC day&rsquo;s close, then now</span>
+            <span className="text-[12.5px] text-muted">held by the contract · each UTC day&rsquo;s close, then at export</span>
           </div>
           <ErrorNote error={seriesAll.error ?? treasury.error} what="Exchange balance history" />
           {balancePoints === undefined ? <Skeleton className="mt-2 h-[220px] w-full" /> : <LevelChart points={balancePoints} label="Exchange balance" />}
@@ -258,7 +229,7 @@ export function OverviewView() {
             <ShortLine className="mt-2" line={<span className={lines.short.tone === 'watch' ? 'font-semibold text-watch' : ''}>{lines.short.text}</span>}>
               {lines.reconciliation !== undefined && <span className={`block ${lines.reconciliation.tone === 'watch' ? 'font-semibold text-watch' : ''}`}>{lines.reconciliation.text}</span>}
               <span className="block">
-                Deposits − withdrawals plus the protocol treasury&rsquo;s own deposits and withdrawals, running since launch; the last point is the contract&rsquo;s balance now.
+                Deposits − withdrawals plus the protocol treasury&rsquo;s own deposits and withdrawals, running since launch; the last point is the contract&rsquo;s balance read from the chain at export.
               </span>
               <span className={`block ${lines.scan.tone === 'watch' ? 'text-watch' : ''}`}>{lines.scan.text}</span>
               {chartNote !== undefined && <span className="block">{chartNote}</span>}
@@ -275,7 +246,7 @@ export function OverviewView() {
           </div>
           <ErrorNote error={series.error} what="Daily fees" />
           {days === undefined ? <Skeleton className="mt-2 h-[160px] w-full" /> : <DailyBars days={days.map((d) => ({ dayMs: d.dayMs, value: d.feesAusd }))} label="Fees" axis="money" format={(v) => `${formatMoney(v)}`} />}
-          <div className="mt-2 text-[11.5px] text-muted2">Today is so far.{chartNote !== undefined && ` ${chartNote}`}</div>
+          <div className="mt-2 text-[11.5px] text-muted2">{lastDayNote}{chartNote !== undefined && ` ${chartNote}`}</div>
         </div>
         <div className="card px-[18px] py-4">
           <div className="mb-[6px] flex flex-wrap items-baseline justify-between gap-[10px]">
@@ -284,7 +255,7 @@ export function OverviewView() {
           </div>
           <ErrorNote error={series.error} what="Daily active traders" />
           {days === undefined ? <Skeleton className="mt-2 h-[160px] w-full" /> : <DailyBars days={days.map((d) => ({ dayMs: d.dayMs, value: d.activeTraders }))} label="Active traders" axis="count" format={(v) => formatCount(v)} />}
-          <div className="mt-2 text-[11.5px] text-muted2">An account trading three markets counts once. Today is so far.{chartNote !== undefined && ` ${chartNote}`}</div>
+          <div className="mt-2 text-[11.5px] text-muted2">An account trading three markets counts once. {lastDayNote}{chartNote !== undefined && ` ${chartNote}`}</div>
         </div>
       </section>
 
@@ -306,7 +277,7 @@ export function OverviewView() {
           <div className="card px-[18px] py-4">
             <div className="mb-[6px] flex flex-wrap items-baseline justify-between gap-[10px]">
               <h2 className="m-0 text-[15px] font-bold tracking-[-0.01em]">Long / short skew</h2>
-              <span className="text-[12.5px] text-muted">by isolated margin at risk · now</span>
+              <span className="text-[12.5px] text-muted">by isolated margin at risk · at the end</span>
             </div>
             <ErrorNote error={markets.error} what="The market breakdown" />
             {skew === undefined ? (
@@ -442,7 +413,7 @@ function GrowthSection() {
           )}
           <GrowthChart months={h.months} />
           <ShortLine className="mt-2" line={`One trade is one maker fill${total === undefined ? '' : `, ${formatCount(total)} in all`}`}>
-            {h.months.some((m) => m.partial) ? 'The faint bar is the month still running. ' : ''}{h.startsAtMs === undefined ? '' : `${formatMonth(h.startsAtMs)} starts at launch, ${formatDayLong(h.startsAtMs)}, so it is not a whole month either.`}
+            {h.months.some((m) => m.partial) ? 'The faint bar is the last month, partial: the data ends in it. ' : ''}{h.startsAtMs === undefined ? '' : `${formatMonth(h.startsAtMs)} starts at launch, ${formatDayLong(h.startsAtMs)}, so it is not a whole month either.`}
           </ShortLine>
           <details className="mt-2 text-[12px] text-muted">
             <summary className="cursor-pointer">The numbers</summary>
@@ -459,7 +430,7 @@ function GrowthSection() {
                 <tbody>
                   {h.months.map((m) => (
                     <tr key={m.monthMs} className="border-t border-border text-text">
-                      <td className="py-1 pr-4">{formatMonth(m.monthMs)}{m.partial ? ' (so far)' : ''}</td>
+                      <td className="py-1 pr-4">{formatMonth(m.monthMs)}{m.partial ? ' (partial)' : ''}</td>
                       <td className="py-1 pr-4 text-right">{formatCount(m.trades)}</td>
                       <td className="py-1 pr-4 text-right">{formatMoney(m.volumeAusd)}</td>
                       <td className="py-1 text-right">{formatCount(m.newAccounts)}</td>
@@ -478,19 +449,21 @@ function GrowthSection() {
 const DAY_MS = 86_400_000;
 
 /**
- * The OI line: whole UTC days at their close, then the venue's reading now.
- * Today's partial bucket is dropped in favour of the live point, so the line
- * never shows half a day as a close.
+ * The OI line: whole UTC days at their close, then the level at the last
+ * indexed block. The data's last, partial day is dropped in favour of that
+ * end point, so the line never shows half a day as a close.
  */
-function oiLevelPoints(h: OiHistory, showDays: number | undefined, nowMs: number): readonly LevelPoint[] {
-  const whole = h.days.filter((d) => d.dayMs + DAY_MS <= nowMs || h.now === undefined);
+function oiLevelPoints(h: OiHistory, showDays: number | undefined, endMs: number): readonly LevelPoint[] {
+  const whole = h.days.filter((d) => d.dayMs + DAY_MS <= endMs || h.end === undefined);
   const days = lastDays(whole, showDays === undefined ? undefined : showDays - 1).map((d) => ({ atMs: d.dayMs, value: d.totalAusd }));
-  return h.now === undefined ? days : [...days, { atMs: Math.max(h.now.atMs, (days.at(-1)?.atMs ?? 0) + 1), value: h.now.totalAusd, live: true }];
+  return h.end === undefined
+    ? days
+    : [...days, { atMs: Math.max(h.end.atMs, (days.at(-1)?.atMs ?? 0) + 1), value: h.end.totalAusd, end: `${formatWhen(h.end.atMs)} UTC, the last indexed block` }];
 }
 
 /** A day's three largest markets, for the tooltip. */
 function topMarkets(p: LevelPoint, h: OiHistory, names: ReadonlyMap<number, string>) {
-  if (p.live === true) return [];
+  if (p.end !== undefined) return [];
   const day = h.days.find((d) => d.dayMs === p.atMs);
   if (day === undefined) return [];
   return Object.entries(day.byMarket)

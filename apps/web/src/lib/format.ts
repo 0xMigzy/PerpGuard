@@ -155,25 +155,23 @@ export function formatWhen(ms: number): string {
   return `${day} · ${time}`;
 }
 
+/** "17 Dec 2026, 23:59:58 UTC": an exact moment, for a title attribute. */
+export function formatUtcExact(ms: number): string {
+  const date = new Date(ms);
+  const time = date.toLocaleTimeString(EN, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'UTC' });
+  return `${formatDayLong(ms)}, ${time} UTC`;
+}
+
 /** How old something is, in the coarsest unit that still says something. */
 export function formatAge(ms: number): string {
-  // NEVER NEGATIVE. Callers pass Date.now() − a server timestamp, so a visitor
-  // whose clock runs behind sees a timestamp "in the future"; that is skew, not
-  // news, and it must not print as "−1386000 ms ago".
+  // NEVER NEGATIVE: a difference that comes out below zero prints as the
+  // smallest unit, never as "−1386000 ms ago".
   if (!(ms >= 0)) return 'under 1 s';
   if (ms < 1000) return `${Math.round(ms)} ms`;
   if (ms < 60_000) return `${Math.round(ms / 1000)} s`;
   if (ms < 3_600_000) return `${Math.round(ms / 60_000)} min`;
   if (ms < 86_400_000) return `${(ms / 3_600_000).toLocaleString(EN, { maximumFractionDigits: 1 })} h`;
   return `${(ms / 86_400_000).toLocaleString(EN, { maximumFractionDigits: 1 })} d`;
-}
-
-/**
- * Roughly how far behind in TIME a block lag is. Monad blocks are ~300 ms, so
- * this is an estimate for a sentence, never a figure anything acts on.
- */
-export function blocksToApproxMs(blocks: number): number {
-  return blocks * 300;
 }
 
 /** "0x8310…f3aC" for a heading. */

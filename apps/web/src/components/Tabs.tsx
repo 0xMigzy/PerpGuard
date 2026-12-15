@@ -5,8 +5,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { isTimeframe } from '@/lib/timeframe.ts';
 
 /**
- * The six sections, in funnel order: protocol-wide at the top, the alert
- * product at the bottom. Nothing here is gated.
+ * The five sections, protocol-wide first. Nothing here is gated.
  */
 export const SECTIONS = [
   { href: '/', label: 'Overview', timeframed: true },
@@ -14,14 +13,13 @@ export const SECTIONS = [
   { href: '/traders', label: 'Traders', timeframed: true },
   { href: '/liquidations', label: 'Liquidations', timeframed: true },
   { href: '/risk', label: 'Risk', timeframed: false },
-  { href: '/bot', label: 'Bot', timeframed: false },
 ] as const;
 
 export function Tabs() {
   const pathname = usePathname();
   const params = useSearchParams();
   // The selected window follows the reader between the timeframed sections,
-  // so 7D on Overview is still 7D on Markets. Risk and Bot have no window.
+  // so 7D on Overview is still 7D on Markets. Risk has no window.
   const t = params.get('t');
   const carry = isTimeframe(t) ? `?t=${t}` : '';
   return (

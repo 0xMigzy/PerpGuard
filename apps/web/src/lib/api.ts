@@ -1,27 +1,17 @@
 /**
- * The only way a page gets a number.
- *
- * Everything here hits the same origin — `/api/analytics/*` — and Next rewrites
- * it to the backend. The browser never sees a database, the indexer, or the
- * venue. The types come from `@perpguard/shared` as TYPES only, so nothing from
- * the backend's runtime is bundled into the page.
- *
- * READ-ONLY BY CONSTRUCTION. There is no POST, no DELETE and no session here:
- * every call is a GET against public analytics. The backend's action routes
- * exist and are never called from a page — actions live in Telegram.
+ * The only way a page gets a number: the archive's JSON files under
+ * `/data/`, written by `pnpm export:data` (`packages/shared/src/static/`).
+ * There is no backend. Every call is a fetch of a static file, read once per
+ * visit and kept in memory; lists are paged and sorted here, from the whole
+ * exported list, so a page asks the same questions it asked the live API.
  */
-import type { CopyReplayPayload } from './copy.ts';
 import type {
+  AccountFill,
   AccountFillsPage,
-  OiReconciliation,
-  ProtocolTreasuryDays,
-  VenueFundingPayload,
   AssessedPositions,
-  LeverageBaseline,
-  WalletInsightFacts,
   DailyPoint,
   HistoryCurve,
-  IndexerHealth,
+  LeverageBaseline,
   LiquidationRecord,
   LiquidationSummary,
   MarketBreakdown,
@@ -30,6 +20,7 @@ import type {
   MarketListing,
   MarketOpenInterest,
   ProtocolMetrics,
+  ProtocolTreasuryDays,
   RiskSnapshot,
   RoundTrip,
   SortDirection,
@@ -38,42 +29,17 @@ import type {
   TraderList,
   TraderRanking,
   TraderSummary,
-  TraderSortKey,
   TvlReading,
+  WalletInsightFacts,
   WalletLookup,
   WalletMatch,
   WalletProfile,
 } from '@perpguard/shared';
+import { DATA_FILES, daysInWindow, listTraders, unpack, type AccountFile, type DataMeta, type Packed, type TradersFile, type WalletsFile } from '@perpguard/shared/static';
 
-/** What every analytics response looks like. Mirrors the backend's envelope. */
-/** /status: how PerpGuard runs, configuration only (apps/backend/src/server/infrastructure.ts). */
-export interface InfrastructureFacts {
-  readonly network: { readonly name: string; readonly chainId: number };
-  /** The RPC provider's domain only, never the URL. */
-  readonly rpcProvider: string | undefined;
-  readonly indexer: string;
-  readonly database: string;
-  readonly cacheTtlMs: number;
-  readonly warmIntervalMs: number;
-  readonly healthTtlMs: number;
-  readonly riskSnapshotTtlMs: number;
-  readonly treasuryScanIntervalMs: number;
-  readonly venueFundingTtlMs: number;
-  readonly perplContextTtlMs: number;
-}
-
+/** A file's payload. The name is kept from the live API's envelope; the archive has nothing else to carry. */
 export interface Envelope<T> {
   readonly data: T;
-  readonly health: IndexerHealth;
-  /** True whenever these numbers must not be presented as current. */
-  readonly stale: boolean;
-  readonly staleReason?: string;
-  /** When `data` was computed; `ageMs` is how old it was when served. */
-  readonly computedAtMs: number;
-  readonly ageMs: number;
-  /** True when a newer answer is being computed behind this one. */
-  readonly revalidating: boolean;
-  readonly generatedAtMs: number;
 }
 
 export interface OpenInterestPayload {
@@ -85,7 +51,7 @@ export interface OpenInterestPayload {
 export interface WalletSearchPayload {
   readonly query: string;
   readonly matches: readonly WalletMatch[];
-  /** The most the backend will list, so the page can say "the first N". */
+  /** The most listed, so the page can say "the first N". */
   readonly limit: number;
 }
 
@@ -102,191 +68,143 @@ export class ApiError extends Error {
 
 /** A plain message a page can show. Never a stack trace. */
 export function describeError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === undefined) {
-      return 'The PerpGuard backend could not be reached, so nothing here is current.';
-    }
-    return error.message;
-  }
+  if (error instanceof ApiError) return error.message;
   return error instanceof Error ? error.message : String(error);
 }
 
-async function getJson<T>(path: string): Promise<T> {
+const DATA = '/data/';
+const SEARCH_LIMIT = 20;
+
+const loaded = new Map<string, Promise<unknown>>();
+
+/** One fetch per file per visit. A failure is not kept, so the next ask tries again. */
+function file<T>(path: string): Promise<T> {
+  let pending = loaded.get(path);
+  if (pending === undefined) {
+    pending = fetchJson(path);
+    loaded.set(path, pending);
+    pending.catch(() => loaded.delete(path));
+  }
+  return pending as Promise<T>;
+}
+
+async function fetchJson(path: string): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(path, { cache: 'no-store', headers: { accept: 'application/json' } });
+    response = await fetch(`${DATA}${path}`, { headers: { accept: 'application/json' } });
   } catch {
-    throw new ApiError(path, undefined, 'the backend could not be reached');
+    throw new ApiError(path, undefined, 'the archived data could not be fetched; check the connection and reload.');
   }
-  const text = await response.text();
-  let parsed: unknown;
+  if (response.status === 404) throw new ApiError(path, 404, `${path} is not in the archive.`);
+  if (!response.ok) throw new ApiError(path, response.status, `${path} could not be loaded (HTTP ${response.status}).`);
   try {
-    parsed = JSON.parse(text);
+    return await response.json();
   } catch {
-    throw new ApiError(path, response.status, `the backend answered ${response.status} without JSON`);
+    throw new ApiError(path, response.status, `${path} is not valid JSON.`);
   }
-  if (!response.ok) {
-    const message =
-      typeof parsed === 'object' && parsed !== null && 'error' in parsed
-        ? String((parsed as { error: unknown }).error)
-        : `the backend answered ${response.status}`;
-    throw new ApiError(path, response.status, message);
-  }
-  return parsed as T;
 }
 
-/** A POST with a JSON body, same error shape as a GET. The one place the web app writes anything. */
-async function postJson<T>(path: string, body: unknown, method: 'POST' | 'DELETE' = 'POST'): Promise<T> {
-  let response: Response;
+const unpacked = new WeakMap<object, unknown[]>();
+function rows<T>(packed: Packed<T>): T[] {
+  let out = unpacked.get(packed) as T[] | undefined;
+  if (out === undefined) {
+    out = unpack(packed);
+    unpacked.set(packed, out);
+  }
+  return out;
+}
+
+const wrap = async <T>(pending: Promise<T>): Promise<Envelope<T>> => ({ data: await pending });
+
+async function accountFile(accountId: number): Promise<AccountFile> {
   try {
-    response = await fetch(path, { method, cache: 'no-store', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: body === undefined ? null : JSON.stringify(body) });
-  } catch {
-    throw new ApiError(path, undefined, 'the backend could not be reached');
+    return await file<AccountFile>(DATA_FILES.account(accountId));
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) throw new ApiError(error.path, 404, `no account ${accountId} in the index`);
+    throw error;
   }
-  const text = await response.text();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new ApiError(path, response.status, `the backend answered ${response.status} without JSON`);
-  }
-  if (!response.ok) {
-    const message = typeof parsed === 'object' && parsed !== null && 'error' in parsed ? String((parsed as { error: unknown }).error) : `the backend answered ${response.status}`;
-    throw new ApiError(path, response.status, message);
-  }
-  return parsed as T;
 }
-
-// ── the linking page: the ONE route with a session ──────────────────────────
-
-export interface LinkSessionStatus {
-  readonly accountId: number;
-  readonly trading: { readonly state: string; readonly reason?: string; readonly forwardingAllowed?: boolean };
-  readonly positions: { readonly state: string; readonly reason?: string };
-  readonly assessing: boolean;
-  readonly tracked: number;
-  readonly mismatch?: string;
-}
-
-export interface LinkStatus {
-  readonly accountId: number;
-  /** How it may execute, from records: an API key, a verified wallet on an account the deployment runs, or the deployment's owner. */
-  readonly proof: 'wallet' | 'key' | 'owner';
-  /** Verified ownership of this account, if a wallet proved it. */
-  readonly wallet: { readonly address: string; readonly provedAtMs: number } | undefined;
-  readonly session: LinkSessionStatus | undefined;
-  readonly needsRelink?: string;
-}
-
-export interface LinkMe {
-  readonly telegram: { readonly name: string | null };
-  readonly link: LinkStatus | null;
-  readonly provenAccountId: number | null;
-  /** Ownership verified and kept: the wallet that signed, and the account it owns. */
-  readonly wallet: { readonly address: string; readonly accountId: number } | null;
-  /** Wallet ownership by signed challenge is available on this page. */
-  readonly walletSignIn: boolean;
-  /** One wallet signature creates the key (the backend's `wallet-key` switch, read now). */
-  readonly walletKey: boolean;
-  readonly keyStorageConfigured: boolean;
-  readonly network: string;
-}
-
-export type WalletProof =
-  | { readonly kind: 'linked'; readonly accountId: number }
-  | { readonly kind: 'proven-needs-key'; readonly accountId: number; readonly reason: string }
-  | { readonly kind: 'refused'; readonly reason: string; readonly watchInstead?: { readonly network: string; readonly accountId: number } };
-
-export type KeyProof =
-  | { readonly kind: 'linked'; readonly accountId: number; readonly forwardingAllowed: boolean | undefined }
-  | { readonly kind: 'refused'; readonly reason: string };
-
-const L = '/api/link';
-
-/** Perpl's key typed data, signed exactly as given. */
-export interface WalletKeyTypedData {
-  readonly types: Record<string, readonly { readonly name: string; readonly type: string }[]>;
-  readonly primaryType?: string;
-  readonly domain: Record<string, unknown>;
-  readonly message: Record<string, unknown>;
-}
-export type WalletKeyResult = { readonly kind: 'linked'; readonly accountId: number; readonly forwardingAllowed: boolean | undefined; readonly text: string; readonly reused?: boolean };
-
-export const link = {
-  session: (code: string) => postJson<LinkMe>(`${L}/session`, { code }),
-  signOut: () => postJson<{ signedOut: boolean }>(`${L}/session`, undefined, 'DELETE'),
-  me: () => getJson<LinkMe>(`${L}/me`),
-  /** A Sign-In with Ethereum challenge for the connected address. */
-  challenge: (address: string) => postJson<{ message: string }>(`${L}/challenge`, { address }),
-  /** The signed challenge: proves ownership only. */
-  wallet: (message: string, signature: string) => postJson<{ proof: WalletProof; me: LinkMe }>(`${L}/wallet`, { message, signature }),
-  /** The key goes to this origin's backend and nowhere else, and is never read back. */
-  key: (apiKey: string, secret: string) => postJson<{ proof: KeyProof; me: LinkMe }>(`${L}/key`, { apiKey, secret }),
-  unlink: () => postJson<{ ok: boolean; text: string; me: LinkMe }>(`${L}/unlink`, {}),
-  /** 🔗 Perpl's typed data for the connected wallet: the key's secret stays on the server. */
-  /** Or, when PerpGuard already holds a working key for this wallet's account, the result at once: nothing created, nothing to sign. */
-  walletKeyStart: (address: string) => postJson<{ typedData: WalletKeyTypedData; result?: undefined } | { typedData?: undefined; result: WalletKeyResult; me: LinkMe }>(`${L}/wallet-key/start`, { address }),
-  /** The wallet's signature over it: the server creates, seals and links the key. */
-  walletKeyFinish: (signature: string) => postJson<{ result: WalletKeyResult; me: LinkMe }>(`${L}/wallet-key/finish`, { signature }),
-  /** Watch the mainnet account this page's signed wallet proved it owns. Read-only; the server picks the account. */
-  watchInstead: () => postJson<{ ok: boolean; text: string; accountId: number }>(`${L}/watch-instead`, {}),
-};
-
-const A = '/api/analytics';
 
 export const api = {
-  indexerHealth: () => getJson<Envelope<IndexerHealth>>(`${A}/health`),
-  metrics: (t: Timeframe) => getJson<Envelope<ProtocolMetrics>>(`${A}/metrics?timeframe=${t}`),
-  tvl: () => getJson<Envelope<TvlReading>>(`${A}/tvl`),
-  infrastructure: () => getJson<Envelope<InfrastructureFacts>>(`${A}/infrastructure`),
-  /** Index beside venue, per market, each with its block: the backend's 5-minute timer, served from memory. */
-  oiReconciliation: () => getJson<Envelope<OiReconciliation>>(`${A}/open-interest/reconciliation`),
-  series: (t: Timeframe) => getJson<Envelope<readonly DailyPoint[]>>(`${A}/series?timeframe=${t}`),
+  /** Where the data ends: the last indexed block and its time. */
+  meta: () => wrap(file<DataMeta>(DATA_FILES.meta)),
+  metrics: (t: Timeframe) => wrap(file<ProtocolMetrics>(DATA_FILES.metrics(t))),
+  /** The Exchange contract's AUSD balance, read from the chain when the data was exported. */
+  tvl: () => wrap(file<TvlReading>(DATA_FILES.tvl)),
+  series: (t: Timeframe) => wrap(file<readonly DailyPoint[]>(DATA_FILES.series(t))),
   /** Every UTC month since the index's first event, and where that history starts. */
-  history: () => getJson<Envelope<HistoryCurve>>(`${A}/history`),
-  seriesByMarket: (t: Timeframe) =>
-    getJson<Envelope<readonly MarketDailySeries[]>>(`${A}/series/markets?timeframe=${t}`),
-  openInterest: () => getJson<Envelope<OpenInterestPayload>>(`${A}/open-interest`),
-  markets: (t: Timeframe) => getJson<Envelope<readonly MarketBreakdown[]>>(`${A}/markets?timeframe=${t}`),
+  history: () => wrap(file<HistoryCurve>(DATA_FILES.history)),
+  seriesByMarket: (t: Timeframe) => wrap(file<readonly MarketDailySeries[]>(DATA_FILES.seriesByMarket(t))),
+  /** Open interest per market at the last indexed block: the index's open lots × the contract's last mark. */
+  openInterest: () => wrap(file<OpenInterestPayload>(DATA_FILES.openInterest)),
+  markets: (t: Timeframe) => wrap(file<readonly MarketBreakdown[]>(DATA_FILES.markets(t))),
   /** Every market the chain lists, with its contract parameters. Not windowed. */
-  listings: () => getJson<Envelope<readonly MarketListing[]>>(`${A}/markets/listings`),
+  listings: () => wrap(file<readonly MarketListing[]>(DATA_FILES.listings)),
   /** Every funding rate applied in the window, per market, with their sum. */
-  fundingSeries: (t: Timeframe) => getJson<Envelope<readonly MarketFundingSeries[]>>(`${A}/funding/series?timeframe=${t}`),
-  /** Other venues' funding against Perpl's live markets. Fetched by the backend, never from this browser. */
-  venueFunding: () => getJson<Envelope<VenueFundingPayload>>(`${A}/funding/venues`),
+  fundingSeries: (t: Timeframe) => wrap(file<readonly MarketFundingSeries[]>(DATA_FILES.fundingSeries(t))),
   /** The protocol treasury's AUSD in and out per day, from a chain-log scan: with the daily flows it rebuilds the exchange balance. */
-  protocolTreasuryDays: () => getJson<Envelope<ProtocolTreasuryDays>>(`${A}/exchange-balance/protocol-days`),
-  liquidations: (t: Timeframe, limit: number, offset = 0) =>
-    getJson<Envelope<readonly LiquidationRecord[]>>(`${A}/liquidations?timeframe=${t}&limit=${limit}&offset=${offset}`),
-  /** By address, any case. `not-linked` is an ordinary 200 answer, not an error. */
-  wallet: (address: string) => getJson<Envelope<WalletLookup>>(`${A}/wallet/${encodeURIComponent(address)}`),
-  /** By address prefix, `0x` plus 3 to 39 hex characters. No match is an ordinary empty list. */
-  walletSearch: (prefix: string) => getJson<Envelope<WalletSearchPayload>>(`${A}/wallet-search?q=${encodeURIComponent(prefix)}`),
-  /** By account id. A missing account is a 404, which surfaces as an ApiError with status 404. */
-  account: (accountId: number) => getJson<Envelope<WalletProfile>>(`${A}/account/${accountId}`),
-  accountPositions: (accountId: number) => getJson<Envelope<AssessedPositions>>(`${A}/account/${accountId}/positions`),
-  roundTrips: (accountId: number, limit: number, offset = 0) =>
-    getJson<Envelope<readonly RoundTrip[]>>(`${A}/account/${accountId}/round-trips?limit=${limit}&offset=${offset}`),
+  protocolTreasuryDays: () => wrap(file<ProtocolTreasuryDays>(DATA_FILES.treasury)),
+  liquidations: async (t: Timeframe, limit: number, offset = 0) => {
+    const all = rows(await file<Packed<LiquidationRecord>>(DATA_FILES.liquidations(t)));
+    return { data: all.slice(offset, offset + limit) as readonly LiquidationRecord[] };
+  },
+  /** By address, any case. `not-linked` is an ordinary answer, not an error. */
+  wallet: async (address: string): Promise<Envelope<WalletLookup>> => {
+    const lower = address.toLowerCase();
+    const match = rows(await file<WalletsFile>(DATA_FILES.wallets)).find((w) => w.address.toLowerCase() === lower);
+    if (match === undefined) {
+      return { data: { kind: 'not-linked', address: lower, reason: 'no Perpl account in the index is owned by this address.' } };
+    }
+    return { data: { kind: 'found', profile: (await accountFile(match.accountId)).profile, resolvedBy: 'index' } };
+  },
+  /** By address prefix, any case. No match is an ordinary empty list. */
+  walletSearch: async (prefix: string): Promise<Envelope<WalletSearchPayload>> => {
+    const lower = prefix.toLowerCase();
+    const matches = rows(await file<WalletsFile>(DATA_FILES.wallets)).filter((w) => w.address.toLowerCase().startsWith(lower)).slice(0, SEARCH_LIMIT);
+    return { data: { query: prefix, matches, limit: SEARCH_LIMIT } };
+  },
+  /** By account id. A missing account is an ApiError with status 404. */
+  account: async (accountId: number): Promise<Envelope<WalletProfile>> => ({ data: (await accountFile(accountId)).profile }),
+  accountPositions: async (accountId: number): Promise<Envelope<AssessedPositions>> => ({ data: (await accountFile(accountId)).positions }),
+  /** Newest first; the archive keeps the latest `DataMeta.accountListLimit`. */
+  roundTrips: async (accountId: number, limit: number, offset = 0): Promise<Envelope<readonly RoundTrip[]>> => ({
+    data: rows((await accountFile(accountId)).roundTrips).slice(offset, offset + limit),
+  }),
+  /** Newest first; the archive keeps the latest `DataMeta.accountListLimit`. */
+  accountFills: async (accountId: number, limit: number, offset = 0): Promise<Envelope<AccountFillsPage>> => {
+    const a = await accountFile(accountId);
+    const all: readonly AccountFill[] = rows(a.fills);
+    return { data: { fills: all.slice(offset, offset + limit), limit, offset, hasMore: offset + limit < all.length || a.moreFills } };
+  },
   /** The account's UTC days in the window, oldest first. */
-  /** One account's fills, newest first. `limit` up to 10,000 (the CSV export). */
-  accountFills: (accountId: number, limit: number, offset = 0) => getJson<Envelope<AccountFillsPage>>(`${A}/account/${accountId}/fills?limit=${limit}&offset=${offset}`),
-  accountDays: (accountId: number, t: Timeframe) => getJson<Envelope<readonly TraderDayPoint[]>>(`${A}/account/${accountId}/days?timeframe=${t}`),
+  accountDays: async (accountId: number, t: Timeframe): Promise<Envelope<readonly TraderDayPoint[]>> => {
+    const [a, meta] = await Promise.all([accountFile(accountId), file<DataMeta>(DATA_FILES.meta)]);
+    return { data: daysInWindow(rows(a.days), t, meta.blockAtMs) };
+  },
   /** The computed-insight facts for one account, with the cross-account leverage baseline. */
-  accountInsights: (accountId: number) =>
-    getJson<Envelope<{ readonly facts: WalletInsightFacts; readonly baseline?: (LeverageBaseline & { readonly computedAtMs: number }) | undefined }>>(`${A}/account/${accountId}/insights`),
-  /** Sorted and paged by the backend; the page never re-sorts a page. */
-  /** One leaderboard page, optionally filtered by an address prefix or account id. */
-  traders: (t: Timeframe, ranking: TraderRanking, limit: number, offset: number, q?: string, sort?: { readonly key: string; readonly direction: 'asc' | 'desc' }) =>
-    getJson<Envelope<TraderList>>(
-      `${A}/traders?timeframe=${t}&ranking=${ranking}&limit=${limit}&offset=${offset}${q === undefined ? '' : `&q=${encodeURIComponent(q)}`}${
-        sort === undefined ? '' : `&sort=${sort.key}&direction=${sort.direction}`
-      }`,
-    ),
+  accountInsights: async (
+    accountId: number,
+  ): Promise<Envelope<{ readonly facts: WalletInsightFacts; readonly baseline?: (LeverageBaseline & { readonly computedAtMs: number }) | undefined }>> => {
+    const [a, baseline] = await Promise.all([accountFile(accountId), file<LeverageBaseline & { readonly computedAtMs: number }>(DATA_FILES.leverageBaseline)]);
+    if (a.insights === undefined) throw new ApiError(DATA_FILES.account(accountId), 404, `no account ${accountId} in the index`);
+    return { data: { facts: a.insights, baseline } };
+  },
+  /** One leaderboard page, sorted over the whole board, optionally filtered by an address prefix or account id. */
+  traders: async (
+    t: Timeframe,
+    ranking: TraderRanking,
+    limit: number,
+    offset: number,
+    q?: string,
+    sort?: { readonly key: string; readonly direction: SortDirection },
+  ): Promise<Envelope<TraderList>> => {
+    // ROI is lifetime whatever the window: its board lives in the all-time file.
+    const f = await file<TradersFile>(DATA_FILES.traders(ranking === 'roi' ? 'all' : t));
+    return { data: listTraders(f, ranking, { limit, offset, query: q, sort: sort as Parameters<typeof listTraders>[2]['sort'] }) };
+  },
   /** The Traders cards: counts, the median PnL and liquidations over the same day buckets. */
-  traderSummary: (t: Timeframe) => getJson<Envelope<TraderSummary>>(`${A}/traders/summary?timeframe=${t}`),
-  liquidationSummary: (t: Timeframe) => getJson<Envelope<LiquidationSummary>>(`${A}/liquidations/summary?timeframe=${t}`),
-  /** A point-in-time snapshot. No timeframe: the payload carries its block. */
-  risk: () => getJson<Envelope<RiskSnapshot>>(`${A}/risk`),
-  /** 🔁 A leader's last 30 days replayed onto an account of `size` AUSD. Read-only: nothing is sent. */
-  copyReplay: (accountId: number, size: number, days: 7 | 30 = 30) => getJson<CopyReplayPayload>(`${A}/copy/${accountId}?size=${size}&days=${days}`),
+  traderSummary: (t: Timeframe) => wrap(file<TraderSummary>(DATA_FILES.traderSummary(t))),
+  liquidationSummary: (t: Timeframe) => wrap(file<LiquidationSummary>(DATA_FILES.liquidationSummary(t))),
+  /** Every open position at the last indexed block under a price shock. No timeframe: the payload carries its block. */
+  risk: () => wrap(file<RiskSnapshot>(DATA_FILES.risk)),
 };

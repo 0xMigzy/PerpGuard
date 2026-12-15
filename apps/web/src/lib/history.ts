@@ -19,17 +19,18 @@ export function periodLabel(t: Timeframe, startsAtMs: number | undefined): strin
 /**
  * WHOLE-UTC-DAY FIGURES SAY SO ON HOVER (9 Oct 2026, owner). A figure summed
  * from day buckets (a trader's P&L, round trips, money in and out; fees)
- * covers the whole UTC days from the window's start day PLUS today so far.
+ * covers the whole UTC days from the window's start day PLUS the partial
+ * day the data ends on.
  * Its VISIBLE label is the window the reader picked, the same words as its
  * neighbours ("30 days"); the whole-day span is on the label's hover
- * (`wholeDaysTitle`: "The last 30 whole UTC days and today so far"). From
+ * (`wholeDaysTitle`: "The last 30 whole UTC days and the day the data ends on"). From
  * 8 Oct until then the visible label was "last 30 whole days + today", and the
  * Overview's Fees tile read differently from every card beside it.
  */
 const WHOLE_DAYS: Record<Exclude<Timeframe, 'all'>, { readonly sentence: string; readonly title: string }> = {
-  '24h': { sentence: 'since yesterday 00:00 UTC', title: 'Yesterday and today so far, in whole UTC days' },
-  '7d': { sentence: 'over the last 7 whole UTC days and today', title: 'The last 7 whole UTC days and today so far' },
-  '30d': { sentence: 'over the last 30 whole UTC days and today', title: 'The last 30 whole UTC days and today so far' },
+  '24h': { sentence: 'over the last 2 UTC days of the data', title: 'The day before the data ends and the day it ends on, in whole UTC days' },
+  '7d': { sentence: 'over the last 7 whole UTC days and the day the data ends on', title: 'The last 7 whole UTC days and the day the data ends on' },
+  '30d': { sentence: 'over the last 30 whole UTC days and the day the data ends on', title: 'The last 30 whole UTC days and the day the data ends on' },
 };
 
 /** The tile-suffix form for a figure summed over whole UTC days: the picked window, as its neighbours say it. */
@@ -39,7 +40,7 @@ export function wholeDaysLabel(t: Timeframe, startsAtMs: number | undefined): st
 
 /** The hover for a whole-UTC-day label: which days it really sums. */
 export function wholeDaysTitle(t: Timeframe, startsAtMs: number | undefined): string {
-  return t === 'all' ? `Every whole UTC day ${inPeriod(t, startsAtMs)}, and today so far` : WHOLE_DAYS[t].title;
+  return t === 'all' ? `Every whole UTC day ${inPeriod(t, startsAtMs)}, and the day the data ends on` : WHOLE_DAYS[t].title;
 }
 
 /** The sentence form for a figure summed over whole UTC days. */
