@@ -87,9 +87,9 @@ Monad mainnet ──▶ Envio HyperSync ──▶ apps/indexer ──▶ Postgre
 
 ## Exporting the data
 
-`pnpm export:data` reads the index in Postgres and writes every file the site needs to `apps/web/public/data/`. It is safe to re-run at any time: it writes to a temporary directory and swaps it in only when complete, so a failed run leaves the previous export untouched. Run it again after 17 Dec 2026 to capture the final state.
+`pnpm export:data` reads the index in Postgres and writes every file the site needs to `apps/web/public/data/`. It is safe to re-run at any time: it writes to a temporary directory and swaps it in only when complete, so a failed run leaves the previous export untouched. The published export is final: it ends at block 131,694,444 (17 Dec 2026), after trading ended.
 
-The export is not committed: `apps/web/public/data/` is gitignored (62.6 MB in 5,814 files on 14 Dec 2026) and goes to Vercel inside the prebuilt site (see [Deploying to Vercel](#deploying-to-vercel)). The one file an export changes in git is `fixtures/protocol-flows-mainnet.json`.
+The export is not committed: `apps/web/public/data/` is gitignored (62.5 MB in 5,814 files on 17 Dec 2026) and goes to Vercel inside the prebuilt site (see [Deploying to Vercel](#deploying-to-vercel)). The one file an export changes in git is `fixtures/protocol-flows-mainnet.json`.
 
 The database lives on the server; reach it through an SSH tunnel:
 
@@ -106,7 +106,7 @@ git add fixtures/protocol-flows-mainnet.json && git commit -m "data: treasury sc
 - The session is read-only, on schema `perpguard_full` (override with `EXPORT_SCHEMA`).
 - Every window ends at the timestamp of the last indexed block; that block and its time go in `meta.json`, which the site shows as "Data up to …".
 - Besides Postgres it reads the public Monad RPC (`MONAD_RPC_URL`, default `https://rpc.monad.xyz`): the last block's timestamp, the Exchange's AUSD balance and each market's insurance fund. It first extends the treasury scan in `fixtures/protocol-flows-mainnet.json` to the index's block. Perpl's API is never called.
-- A full run took 5 minutes on the server itself (14 Dec 2026) and wrote 62.6 MB in 5,814 files; over a tunnel, expect longer. `EXPORT_ACCOUNTS=4532,5213` exports only those accounts, for a quick test (it replaces the account files).
+- A full run took under 5 minutes on the server itself (17 Dec 2026) and wrote 62.5 MB in 5,814 files; over a tunnel, expect longer. `EXPORT_ACCOUNTS=4532,5213` exports only those accounts, for a quick test (it replaces the account files).
 
 ## Deploying to Vercel
 
@@ -131,10 +131,10 @@ DATABASE_URL=postgres://<user>:<password>@127.0.0.1:5433/<db> pnpm export:data
 pnpm dlx vercel@69.1.0 pull --yes --environment=production
 pnpm dlx vercel@69.1.0 build --prod
 # 3. the deploy: upload .vercel/output/ as is; nothing is built on Vercel
-pnpm dlx vercel@69.1.0 deploy --prebuilt --prod
+pnpm dlx vercel@69.1.0 deploy --prebuilt --prod --archive=tgz
 ```
 
-For a preview instead, pull with `--environment=preview` and drop `--prod` from `build` and `deploy`. The prebuilt output was 74 MB in 5,896 files on 15 Dec 2026, under the Hobby plan's 100 MB CLI upload limit. `.vercel/` is gitignored; it holds a copy of the data after `build`. The CLI is pinned to 69.1.0, the version `vercel build` was checked with on this repository; CLI releases have broken prebuilt builds of pnpm monorepos before (vercel/vercel#15204, #17715).
+For a preview instead, pull with `--environment=preview` and drop `--prod` from `build` and `deploy`. The prebuilt output was 74 MB in 5,899 files on 17 Dec 2026; with `--archive=tgz` it uploads as one archive of about 16 MB, well under the Hobby plan's 100 MB CLI upload limit. `.vercel/` is gitignored; it holds a copy of the data after `build`. The CLI is pinned to 69.1.0, the version `vercel build` was checked with on this repository; CLI releases have broken prebuilt builds of pnpm monorepos before (vercel/vercel#15204, #17715).
 
 Locally: `pnpm --filter @perpguard/web build` writes the site to `apps/web/out/`; `pnpm web` serves it in development.
 
