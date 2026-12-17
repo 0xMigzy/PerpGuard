@@ -2,7 +2,7 @@
  "note": "Protocol-treasury events off the Exchange proxy, from eth_getLogs. Written by apps/indexer/src/scripts/protocol-flows.ts; resumable.",
  "exchange": "0x34B6552d57a35a1D042CcAe1951BD1C370112a6F",
  "fromBlock": 54773010,
- "scannedThroughBlock": 130860801,
+ "scannedThroughBlock": 131694444,
  "logs": [
   {
    "event": "ProtocolBalanceWithdraw",
@@ -84077,6 +84077,42 @@
    "logIndex": 108,
    "args": {
     "amountCNS": "74000000000"
+   }
+  },
+  {
+   "event": "TransferProtocolToAccount",
+   "block": 131063928,
+   "timestampMs": 1797353420810,
+   "txHash": "0x4a165fd7caec5f8d905aae6e6b19ab6307c62431d9a2ca353c2e78eb808a0b55",
+   "logIndex": 76,
+   "args": {
+    "accountId": "5716",
+    "amountCNS": "39770000",
+    "balanceCNS": "620875983"
+   }
+  },
+  {
+   "event": "TransferProtocolToAccount",
+   "block": 131063928,
+   "timestampMs": 1797353420810,
+   "txHash": "0x4a165fd7caec5f8d905aae6e6b19ab6307c62431d9a2ca353c2e78eb808a0b55",
+   "logIndex": 77,
+   "args": {
+    "accountId": "5201",
+    "amountCNS": "93280000",
+    "balanceCNS": "3840016585"
+   }
+  },
+  {
+   "event": "TransferProtocolToAccount",
+   "block": 131063928,
+   "timestampMs": 1797353420810,
+   "txHash": "0x4a165fd7caec5f8d905aae6e6b19ab6307c62431d9a2ca353c2e78eb808a0b55",
+   "logIndex": 78,
+   "args": {
+    "accountId": "5477",
+    "amountCNS": "25950000",
+    "balanceCNS": "26471487"
    }
   }
  ],
