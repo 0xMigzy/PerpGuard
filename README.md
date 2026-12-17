@@ -23,7 +23,7 @@ Perpl ended trading on 17 Dec 2026. PerpGuard was built for Monad Metropolis. It
 
 Perpl used isolated margin: each position carried its own collateral, and the account's free balance was never used to save it. So traders were liquidated while holding spare AUSD that would have kept the position open.
 
-From Perpl's launch on 11 Feb 2026 to 14 Dec 2026 (block 130,860,801), 3,194 of 5,044 mainnet liquidations (63.3%) hit accounts whose free balance could have covered the top-up that would have kept the position above maintenance margin. Over the 30 days to 14 Dec 2026: 427 of 706 (60.5%). The site shows the same figures for whatever window is picked, up to the last block exported.
+From Perpl's launch on 11 Feb 2026 to 17 Dec 2026 (block 131,694,444), 3,196 of 5,130 mainnet liquidations (62.3%) hit accounts whose free balance could have covered the top-up that would have kept the position above maintenance margin. Over the 30 days to 17 Dec 2026: 413 of 771 (53.6%). The site shows the same figures for whatever window is picked, up to the last block exported.
 
 ![The PerpGuard Overview page](docs/images/dashboard.png)
 *The Overview: volume, fees and active traders over the window picked; open interest and the exchange balance at the end of the data.*
