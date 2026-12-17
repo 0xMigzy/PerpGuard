@@ -190,22 +190,34 @@ function InsuranceCard({ s }: { readonly s: RiskSnapshot }) {
   const backstop = s.backstop;
   const days = backstop?.sinceMs === undefined ? undefined : wholeDays(backstop.sinceMs, s.asOf.indexerBlockAtMs ?? s.asOf.generatedAtMs);
   const never = backstop !== undefined && backstop.insuranceCredits === 0 && backstop.badDebtLiquidations === 0;
+  // Funds are read only for markets with an open position; with none open, nothing was read, and "unknown" would misstate why.
+  const noPositions = s.counted.positions === 0;
   return (
     <div className={`${PANEL} metric`}>
       <div className="flex items-center justify-between gap-2">
         <span className="metric-label">Insurance funds</span>
         <InfoTip
-          text={`${formatCount(s.insurance.marketsWithReading)} per-market balances read off the Exchange contract at export and added together: how much money the funds hold. Each fund pays only for its own market, so cover is shown per market, never pooled.${
-            s.asOf.insuranceAtMs === undefined ? '' : ` Read ${formatWhen(s.asOf.insuranceAtMs)} UTC.`
-          }`}
+          text={
+            noPositions
+              ? 'A market’s fund is read off the Exchange contract at export only when the market has open positions. None were open at the last indexed block, so no fund was read.'
+              : `${formatCount(s.insurance.marketsWithReading)} per-market balances read off the Exchange contract at export and added together: how much money the funds hold. Each fund pays only for its own market, so cover is shown per market, never pooled.${
+                  s.asOf.insuranceAtMs === undefined ? '' : ` Read ${formatWhen(s.asOf.insuranceAtMs)} UTC.`
+                }`
+          }
         />
       </div>
-      <div className="metric-value mt-[6px]" title={s.insurance.totalAusd === undefined ? undefined : `${formatAusdExact(s.insurance.totalAusd)}`}>
-        {s.insurance.totalAusd === undefined ? 'unknown' : formatMoney(s.insurance.totalAusd)}
-      </div>
-      <div className="metric-support mt-[2px]">
-        across {formatCount(s.insurance.marketsWithReading)} markets{s.insurance.marketsWithout === 0 ? '' : ` · ${formatCount(s.insurance.marketsWithout)} without a reading`}
-      </div>
+      {noPositions ? (
+        <div className="metric-support mt-[8px]">No open positions at the end of trading, so no market’s fund was read.</div>
+      ) : (
+        <>
+          <div className="metric-value mt-[6px]" title={s.insurance.totalAusd === undefined ? undefined : `${formatAusdExact(s.insurance.totalAusd)}`}>
+            {s.insurance.totalAusd === undefined ? 'unknown' : formatMoney(s.insurance.totalAusd)}
+          </div>
+          <div className="metric-support mt-[2px]">
+            across {formatCount(s.insurance.marketsWithReading)} markets{s.insurance.marketsWithout === 0 ? '' : ` · ${formatCount(s.insurance.marketsWithout)} without a reading`}
+          </div>
+        </>
+      )}
       <div className="metric-note mt-[6px]">
         {backstop === undefined
           ? 'draw history not read'
